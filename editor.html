@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Editor de Circuitos — Midnight Circuit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=Rajdhani:wght@500;600;700&display=swap">
+<style>
+:root {
+  --bg: #07050f;
+  --ink: #f3eeff;
+  --dim: #8d84b8;
+  --cy: #19f0ff;
+  --mg: #ff2bd6;
+  --am: #ffb42e;
+  --ok: #2fffa0;
+  --panel: rgba(13, 9, 28, .96);
+  --line: rgba(170, 150, 255, .24);
+  --display: 'Russo One', 'Arial Black', Impact, sans-serif;
+  --ui: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; padding: 0; background: var(--bg); color: var(--ink); font: 600 14px/1.25 var(--ui); overflow: hidden; accent-color: var(--cy); }
+body { display: grid; grid-template-rows: auto 1fr; }
+.ed-top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  padding: 9px 14px; background: rgba(18, 13, 38, .98); border-bottom: 1px solid var(--line); z-index: 3;
+}
+.ed-top h1 { margin: 0 8px 0 0; font: 400 italic 20px/1 var(--display); transform: skewX(-8deg); color: var(--cy); letter-spacing: .04em; }
+.ed-top select, .ed-panel input, .ed-panel select, .ed-panel textarea {
+  background: rgba(255, 255, 255, .06); color: var(--ink); border: 1px solid var(--line);
+  padding: 6px 8px; font: 600 14px var(--ui); border-radius: 2px;
+}
+.ed-top select option, .ed-panel select option { background: #120d26; color: var(--ink); }
+.ed-btn {
+  appearance: none; cursor: pointer; padding: 6px 11px; background: rgba(255, 255, 255, .07);
+  border: 1px solid var(--line); color: var(--ink); font: 600 13px var(--ui); letter-spacing: .05em;
+  text-transform: uppercase; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+  transition: border-color .15s, background .15s;
+}
+.ed-btn:hover:not(:disabled) { border-color: var(--cy); background: rgba(25, 240, 255, .14); }
+.ed-btn:disabled { opacity: .4; cursor: not-allowed; }
+.ed-btn.pri { background: linear-gradient(95deg, var(--cy), #9ffbff); color: #07050f; border: 0; font-family: var(--display); font-style: italic; }
+.ed-btn.ok { border-color: var(--ok); color: var(--ok); background: rgba(47, 255, 160, .12); }
+.ed-btn.danger:hover:not(:disabled) { border-color: #ff4568; background: rgba(255, 69, 104, .18); }
+.ed-seg { display: inline-flex; }
+.ed-seg .ed-btn { border-radius: 0; margin-left: -1px; }
+.ed-seg .ed-btn.on { background: rgba(25, 240, 255, .2); border-color: var(--cy); color: #fff; z-index: 1; }
+.ed-spacer { flex: 1; }
+.ed-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--dim); cursor: pointer; }
+
+/* Main workspace: 2D + Live 3D + Inspector */
+.ed-body { display: grid; grid-template-columns: 1fr 1fr 310px; min-height: 0; }
+.ed-body.mode-2d { grid-template-columns: 1fr 0px 310px; }
+.ed-body.mode-3d { grid-template-columns: 0px 1fr 310px; }
+.ed-stage-2d { display: grid; grid-template-rows: 1fr 122px; min-height: 0; min-width: 0; overflow: hidden; background: #070512; border-right: 1px solid var(--line); }
+.ed-body.mode-3d .ed-stage-2d { border-right: 0; }
+.ed-canvas-wrap { position: relative; min-height: 0; overflow: hidden; }
+#edCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+.ed-hint {
+  position: absolute; left: 10px; bottom: 8px; pointer-events: none; font-size: 12px; color: var(--dim);
+  background: rgba(7, 5, 18, .82); padding: 4px 8px; border: 1px solid rgba(170, 150, 255, .18);
+}
+.ed-elev-wrap { position: relative; border-top: 1px solid var(--line); background: #0b081b; }
+#edElevCanvas { width: 100%; height: 100%; display: block; cursor: ns-resize; touch-action: none; }
+.ed-elev-label { position: absolute; left: 10px; top: 4px; pointer-events: none; font-size: 11px; letter-spacing: .12em; color: var(--dim); text-transform: uppercase; }
+
+/* Live 3D Preview Pane */
+.ed-stage-3d { position: relative; min-height: 0; min-width: 0; overflow: hidden; background: #090716; }
+#ed3dCanvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#ed3dCanvas:active { cursor: grabbing; }
+.ed-3d-bar {
+  position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px;
+  pointer-events: none; align-items: center;
+}
+.ed-3d-bar > * { pointer-events: auto; }
+.ed-3d-bar .ed-btn { background: rgba(10, 7, 24, .82); backdrop-filter: blur(4px); font-size: 12px; padding: 5px 9px; }
+.ed-3d-status {
+  position: absolute; left: 10px; bottom: 8px; pointer-events: none; font-size: 12px; color: var(--dim);
+  background: rgba(7, 5, 18, .82); padding: 4px 8px; border: 1px solid rgba(170, 150, 255, .18);
+}
+
+/* Right Inspector */
+.ed-panel { border-left: 1px solid var(--line); background: var(--panel); padding: 12px; overflow-y: auto; display: grid; align-content: start; gap: 12px; }
+.ed-sec { display: grid; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid rgba(170, 150, 255, .14); }
+.ed-sec h2 { margin: 0; font: 400 13px var(--display); letter-spacing: .12em; color: var(--cy); text-transform: uppercase; }
+.ed-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ed-field { display: grid; gap: 3px; font-size: 12px; color: var(--dim); }
+.ed-field input[type="color"] { padding: 2px; height: 32px; width: 100%; cursor: pointer; }
+.ed-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ed-stat { padding: 6px 8px; background: rgba(255, 255, 255, .04); border-left: 2px solid var(--mg); font-size: 11px; color: var(--dim); }
+.ed-stat b { display: block; font: 400 16px var(--display); color: var(--ink); margin-top: 2px; }
+.ed-warn { font-size: 12px; color: var(--am); min-height: 16px; }
+.ed-io { display: grid; gap: 6px; }
+.ed-io textarea { width: 100%; height: 84px; font-family: ui-monospace, monospace; font-size: 11px; resize: vertical; }
+#err { position: fixed; inset: 0; display: none; place-items: center; padding: 24px; background: var(--bg); color: var(--ink); font-size: 18px; z-index: 20; }
+@supports not (accent-color: #19f0ff) {
+  input[type="range"] { -webkit-appearance: none; appearance: none; background: rgba(255,255,255,.15); height: 6px; border-radius: 3px; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--cy); cursor: pointer; }
+}
+@media (max-width: 1024px) {
+  .ed-body { grid-template-columns: 1fr 290px; grid-template-rows: 1fr 1fr; }
+  .ed-stage-2d { grid-column: 1; grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); }
+  .ed-stage-3d { grid-column: 1; grid-row: 2; }
+  .ed-panel { grid-column: 2; grid-row: 1 / span 2; }
+}
+</style>
+</head>
+<body>
+<header class="ed-top">
+  <h1>Midnight Circuit · Editor</h1>
+  <select id="edLoad" aria-label="Carregar circuito existente"></select>
+  <button type="button" class="ed-btn" id="edNew">Novo Oval</button>
+  <button type="button" class="ed-btn" id="edUndo" title="Desfazer (Ctrl+Z)">Desfazer</button>
+  <button type="button" class="ed-btn" id="edRedo" title="Refazer (Ctrl+Y)">Refazer</button>
+  <button type="button" class="ed-btn" id="edFit">Enquadrar 2D</button>
+  <div class="ed-seg" role="group" aria-label="Modo de visualização">
+    <button type="button" class="ed-btn on" id="edModeSplit">2D + 3D</button>
+    <button type="button" class="ed-btn" id="edMode2D">Só 2D</button>
+    <button type="button" class="ed-btn" id="edMode3D">Só 3D</button>
+  </div>
+  <label class="ed-check">
+    <input type="checkbox" id="edShowWorld" checked>
+    <span>Mostrar Cenário 2D</span>
+  </label>
+  <span class="ed-spacer"></span>
+  <button type="button" class="ed-btn ok" id="edRebuild3D">Atualizar 3D</button>
+  <button type="button" class="ed-btn" id="edSave">Salvar</button>
+  <a class="ed-btn pri" id="edPlay" href="/">Abrir no Jogo</a>
+</header>
+
+<main class="ed-body" id="edBody">
+  <section class="ed-stage-2d">
+    <div class="ed-canvas-wrap">
+      <canvas id="edCanvas"></canvas>
+      <div class="ed-hint">Arraste pontos ou GLBs · Clique na pista p/ inserir · Botão direito / Del remove · Scroll zoom · Espaço+arraste move</div>
+    </div>
+    <div class="ed-elev-wrap">
+      <div class="ed-elev-label">Perfil de Elevação (arraste verticalmente p/ ajustar altura)</div>
+      <canvas id="edElevCanvas"></canvas>
+    </div>
+  </section>
+
+  <section class="ed-stage-3d">
+    <canvas id="ed3dCanvas"></canvas>
+    <div class="ed-3d-bar">
+      <button type="button" class="ed-btn" id="camDriver">Altura do Carro (Pista)</button>
+      <button type="button" class="ed-btn" id="camFocusObj">Focar Objeto GLB</button>
+      <button type="button" class="ed-btn" id="camFocusPt">Focar Ponto</button>
+      <button type="button" class="ed-btn" id="camAerial">Vista Aérea</button>
+    </div>
+    <div class="ed-3d-status" id="ed3dStatus">3D: Arraste esquerdo orbita · Direito desloca · Scroll zoom</div>
+  </section>
+
+  <aside class="ed-panel">
+    <div class="ed-sec">
+      <h2>Circuito</h2>
+      <label class="ed-field">Nome
+        <input type="text" id="edName" maxlength="32">
+      </label>
+      <div class="ed-grid2">
+        <label class="ed-field">Tema / Bioma
+          <select id="edTheme">
+            <option value="city">Noite Urbana</option>
+            <option value="alps">Montanha Alpina</option>
+            <option value="desert">Deserto</option>
+            <option value="paz">Andino (La Hoyada)</option>
+            <option value="paris">Paris</option>
+            <option value="hawaii">Havaí</option>
+          </select>
+        </label>
+        <label class="ed-field">Cor do Chip
+          <input type="color" id="edChip" value="#19f0ff">
+        </label>
+      </div>
+      <div class="ed-grid2">
+        <button type="button" class="ed-btn" id="edSaveNew">Salvar como Novo</button>
+        <button type="button" class="ed-btn danger" id="edRestore">Restaurar / Excluir</button>
+      </div>
+    </div>
+
+    <div class="ed-sec">
+      <h2>Assets GLB &amp; Objetos <span id="edObjCount" style="color:var(--dim);font-family:var(--ui)">(0)</span></h2>
+      <div class="ed-grid2">
+        <label class="ed-btn" style="cursor:pointer;">Importar .GLB
+          <input type="file" id="edGlbFile" accept=".glb,.gltf" hidden>
+        </label>
+        <button type="button" class="ed-btn" id="edPlaceMode">Posicionar: OFF</button>
+      </div>
+      <label class="ed-field">Asset Ativo (GLB)
+        <select id="edGlbSelect">
+          <option value="assets/buildings/building-a.glb">Prédio A (projeto)</option>
+          <option value="assets/buildings/building-b.glb">Prédio B (projeto)</option>
+          <option value="assets/buildings/building-c.glb">Prédio C (projeto)</option>
+          <option value="assets/buildings/building-f.glb">Prédio F (projeto)</option>
+          <option value="assets/buildings/building-h.glb">Prédio H (projeto)</option>
+          <option value="assets/buildings/building-skyscraper-a.glb">Arranha-céu A (projeto)</option>
+          <option value="assets/buildings/building-skyscraper-b.glb">Arranha-céu B (projeto)</option>
+          <option value="assets/buildings/building-skyscraper-c.glb">Arranha-céu C (projeto)</option>
+          <option value="assets/buildings/building-skyscraper-d.glb">Arranha-céu D (projeto)</option>
+          <option value="assets/buildings/building-skyscraper-e.glb">Arranha-céu E (projeto)</option>
+          <option value="assets/buildings/ind-building-a.glb">Galpão Industrial A (projeto)</option>
+          <option value="assets/buildings/sub-building-g.glb">Casa Suburbana G (projeto)</option>
+        </select>
+      </label>
+      <div id="edObjProps" style="display:none;gap:6px;">
+        <div style="font-size:12px;color:var(--ok);" id="edObjName">Objeto selecionado</div>
+        <div class="ed-grid2">
+          <label class="ed-field">X (m)<input type="number" id="edObjX" step="2"></label>
+          <label class="ed-field">Z (m)<input type="number" id="edObjZ" step="2"></label>
+        </div>
+        <div class="ed-grid2">
+          <label class="ed-field">Y Offset (m)<input type="number" id="edObjY" step="1" value="0"></label>
+          <label class="ed-field">Escala<input type="number" id="edObjS" step="0.5" min="0.1" max="50" value="6"></label>
+        </div>
+        <label class="ed-field">Rotação: <span id="edObjRotVal" style="color:var(--ink)">0°</span>
+          <input type="range" id="edObjRot" min="0" max="360" step="5" value="0">
+        </label>
+        <div class="ed-grid2">
+          <button type="button" class="ed-btn" id="edObjDup">Duplicar</button>
+          <button type="button" class="ed-btn danger" id="edObjDel">Remover Obj</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ed-sec">
+      <h2>Ponto Selecionado <span id="edPtIdx" style="color:var(--dim);font-family:var(--ui)">#1</span></h2>
+      <div class="ed-grid2">
+        <label class="ed-field">X (m)<input type="number" id="edPtX" step="5"></label>
+        <label class="ed-field">Z (m)<input type="number" id="edPtZ" step="5"></label>
+      </div>
+      <label class="ed-field">Elevação Y: <span id="edPtYVal" style="color:var(--ink)">0 m</span>
+        <input type="range" id="edPtY" min="0" max="120" step="1" value="0">
+      </label>
+      <div class="ed-grid2">
+        <button type="button" class="ed-btn" id="edInsert">+ Inserir Após</button>
+        <button type="button" class="ed-btn danger" id="edDelete">- Remover</button>
+      </div>
+    </div>
+
+    <div class="ed-sec">
+      <h2>Ferramentas de Traçado</h2>
+      <div class="ed-grid2">
+        <button type="button" class="ed-btn" id="edSmoothXZ">Suavizar Curvas</button>
+        <button type="button" class="ed-btn" id="edSmoothY">Suavizar Relevo</button>
+        <button type="button" class="ed-btn" id="edSimplify">Simplificar (÷2)</button>
+        <button type="button" class="ed-btn" id="edReverse">Inverter Sentido</button>
+      </div>
+    </div>
+
+    <div class="ed-sec">
+      <h2>Métricas</h2>
+      <div class="ed-stats">
+        <div class="ed-stat">EXTENSÃO<b id="edLen">0,0 km</b></div>
+        <div class="ed-stat">PONTOS<b id="edCount">0</b></div>
+        <div class="ed-stat">RELEVO<b id="edElevRange">0–0 m</b></div>
+        <div class="ed-stat">RAIO MÍN.<b id="edMinR">-- m</b></div>
+      </div>
+      <div class="ed-warn" id="edWarn"></div>
+    </div>
+
+    <div class="ed-sec ed-io">
+      <h2>Exportar / Importar</h2>
+      <div class="ed-grid2">
+        <button type="button" class="ed-btn" id="edExportJSON">Gerar JSON</button>
+        <button type="button" class="ed-btn" id="edExportJS">Gerar Código JS</button>
+      </div>
+      <textarea id="edIO" placeholder="Cole JSON aqui para importar ou gere acima para copiar…"></textarea>
+      <div class="ed-grid2">
+        <button type="button" class="ed-btn" id="edCopy">Copiar</button>
+        <button type="button" class="ed-btn" id="edImport">Importar JSON</button>
+      </div>
+    </div>
+  </aside>
+</main>
+<div id="err"><div id="errMsg"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="js/constants.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/tracks.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/editor-page.js"></script>
+</body>
+</html>

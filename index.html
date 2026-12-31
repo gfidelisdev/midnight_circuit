@@ -1,0 +1,224 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Midnight Circuit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=Rajdhani:wght@500;600;700&display=swap">
+<style>
+/* Layout: full-bleed WebGL night street, HUD pinned to the four corners, menu card bottom-left over the grid. */
+:root {
+  --bg: #07050f;
+  --ink: #f3eeff;
+  --dim: #8d84b8;
+  --cy: #19f0ff;
+  --mg: #ff2bd6;
+  --am: #ffb42e;
+  --panel: rgba(10, 7, 24, .66);
+  --line: rgba(170, 150, 255, .24);
+  --display: 'Russo One', 'Arial Black', Impact, sans-serif;
+  --ui: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 600 16px/1.2 var(--ui); overflow: hidden; user-select: none; -webkit-user-select: none;
+  padding-block: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  touch-action: none;
+}
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
+button { font: inherit; color: inherit; }
+b { font-weight: 700; }
+
+/* ---------- HUD ---------- */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud > * { position: absolute; }
+.tl { top: calc(14px + env(safe-area-inset-top, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); display: flex; gap: 14px; align-items: flex-start; }
+.pos { font-family: var(--display); font-style: italic; transform: skewX(-9deg); line-height: .85; text-shadow: 0 0 18px rgba(25,240,255,.55); }
+.pos b { font-size: clamp(54px, 9vw, 92px); color: #fff; font-weight: 400; }
+.pos span { font-size: clamp(22px, 3.4vw, 34px); color: var(--cy); }
+.meta { display: grid; gap: 4px; padding: 8px 12px; background: var(--panel); border-left: 3px solid var(--mg); font-size: 15px; letter-spacing: .08em; color: var(--dim); backdrop-filter: blur(4px); }
+.meta b { color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-left: 6px; font-size: 18px; }
+.tr { top: calc(14px + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); }
+#map { width: clamp(110px, 16vw, 190px); height: clamp(110px, 16vw, 190px); display: block; background: var(--panel); border: 1px solid var(--line); }
+.br { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: calc(18px + env(safe-area-inset-right, 0px)); display: grid; justify-items: end; gap: 6px; }
+.spd { font-family: var(--display); font-style: italic; transform: skewX(-9deg); display: flex; align-items: baseline; gap: 8px; text-shadow: 0 0 22px rgba(255,43,214,.5); }
+.spd b { font-size: clamp(60px, 10vw, 112px); font-weight: 400; line-height: .9; font-variant-numeric: tabular-nums; min-width: 2.1ch; text-align: right; }
+.spd i { font-size: 16px; color: var(--mg); letter-spacing: .12em; }
+.gear { font-family: var(--display); font-size: 22px; color: var(--am); letter-spacing: .1em; }
+.tach { display: flex; gap: 3px; transform: skewX(-18deg); }
+.tach i { width: clamp(5px, 1vw, 9px); height: clamp(14px, 2.2vw, 22px); background: rgba(255,255,255,.12); }
+.tach i.on { background: var(--cy); box-shadow: 0 0 8px var(--cy); }
+.tach i.on.hot { background: var(--am); box-shadow: 0 0 8px var(--am); }
+.tach i.on.red { background: #ff3358; box-shadow: 0 0 10px #ff3358; }
+.bl { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: calc(18px + env(safe-area-inset-left, 0px)); width: min(44vw, 300px); }
+.bl span { font-family: var(--display); font-size: 13px; letter-spacing: .2em; color: var(--cy); }
+.bar { height: 12px; margin-top: 5px; background: rgba(255,255,255,.12); transform: skewX(-18deg); overflow: hidden; border: 1px solid var(--line); }
+.bar i { display: block; height: 100%; width: 60%; background: linear-gradient(90deg, #0a8cff, var(--cy)); box-shadow: 0 0 14px var(--cy); }
+.bar.on i { background: linear-gradient(90deg, var(--mg), #fff); box-shadow: 0 0 18px var(--mg); }
+#banner { left: 0; right: 0; top: 24%; text-align: center; font-family: var(--display); font-style: italic; font-size: clamp(56px, 14vw, 150px); letter-spacing: .04em; color: #fff; text-shadow: 0 0 30px var(--mg), 0 0 60px var(--mg); opacity: 0; }
+#banner.pop { animation: pop .95s ease-out both; }
+@keyframes pop { 0% { opacity: 0; transform: scale(1.7) skewX(-9deg); } 18% { opacity: 1; transform: scale(1) skewX(-9deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(.92) skewX(-9deg); } }
+#toast { left: 50%; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); font-size: 15px; letter-spacing: .06em; opacity: 0; transition: opacity .25s; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+#toast.show { opacity: 1; }
+
+/* ---------- menu & results ---------- */
+.screen { position: fixed; inset: 0; display: flex; align-items: flex-end; padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(100deg, rgba(5,3,14,.88) 0%, rgba(5,3,14,.55) 42%, rgba(5,3,14,0) 75%); overflow-y: auto; }
+.card { width: min(480px, 100%); display: grid; gap: 18px; padding-top: 24px; }
+.kicker { font-size: 14px; letter-spacing: .32em; color: var(--cy); text-transform: uppercase; }
+h1 { margin: 0; font: 400 italic clamp(44px, 9vw, 84px)/.92 var(--display); transform: skewX(-9deg); transform-origin: left; text-transform: uppercase; text-wrap: balance; text-shadow: 0 0 28px rgba(255,43,214,.45); }
+h1 em { font-style: inherit; color: var(--mg); display: block; }
+.sub { margin: 0; color: var(--dim); font-size: 18px; max-width: 38ch; }
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.swatches > span { font-size: 13px; letter-spacing: .2em; color: var(--dim); margin-right: 4px; }
+.sw { width: 44px; height: 30px; border: 2px solid transparent; background: var(--c); transform: skewX(-14deg); cursor: pointer; box-shadow: 0 0 0 0 var(--c); transition: box-shadow .15s, border-color .15s; }
+.sw[aria-checked="true"] { border-color: #fff; box-shadow: 0 0 16px 2px var(--c); }
+.sw:focus-visible, .go:focus-visible, .btn:focus-visible { outline: 2px solid var(--cy); outline-offset: 3px; }
+.go { appearance: none; border: 0; cursor: pointer; padding: 16px 28px; font: 400 italic 26px var(--display); letter-spacing: .06em; color: #07050f; background: linear-gradient(95deg, var(--cy), #9ffbff); clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); text-transform: uppercase; transition: filter .15s, transform .15s; justify-self: start; }
+.go:hover:not(:disabled) { filter: brightness(1.12); transform: translateX(3px); }
+.go:disabled { opacity: .5; cursor: progress; }
+.circuits { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.circ { appearance: none; cursor: pointer; text-align: left; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c); display: grid; gap: 3px; transition: background .15s, border-color .15s; }
+.circ b { font: 400 italic 18px var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.circ span { font-size: 13px; color: var(--dim); letter-spacing: .08em; }
+.circ[aria-checked="true"] { background: rgba(255,255,255,.14); border-color: var(--c); }
+.circ:focus-visible, .veh:focus-visible { outline: 2px solid var(--cy); outline-offset: 3px; }
+.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.veh { appearance: none; cursor: pointer; text-align: left; padding: 7px 11px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--cy); display: grid; gap: 2px; transition: background .15s, border-color .15s; }
+.veh b { font: 400 italic 15px var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.veh span { font-size: 11px; color: var(--dim); letter-spacing: .08em; }
+.veh[aria-checked="true"] { background: rgba(25,240,255,.16); border-color: var(--cy); box-shadow: 0 0 12px rgba(25,240,255,.22); }
+.row { display: flex; gap: 12px; flex-wrap: wrap; }
+.go.ghost { background: transparent; color: var(--ink); border: 0; box-shadow: inset 0 0 0 2px var(--line); }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 15px; color: var(--dim); margin: 0; }
+.keys dt { color: var(--ink); letter-spacing: .06em; white-space: nowrap; }
+.keys dd { margin: 0; }
+#result { align-items: center; justify-content: center; background: rgba(5,3,14,.72); backdrop-filter: blur(3px); }
+#result .card { text-align: left; background: var(--panel); border: 1px solid var(--line); padding: 26px; }
+#result h1 { font-size: clamp(40px, 8vw, 70px); }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.stats div { padding: 8px 12px; background: rgba(255,255,255,.05); border-left: 3px solid var(--cy); color: var(--dim); font-size: 13px; letter-spacing: .16em; }
+.stats b { display: block; font: 400 24px var(--display); color: var(--ink); letter-spacing: .02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* ---------- touch ---------- */
+#pauseBtn { top: calc(22px + clamp(110px, 16vw, 190px) + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); pointer-events: auto; cursor: pointer; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); font: 400 13px var(--display); letter-spacing: .12em; color: var(--ink); }
+#pauseBtn:hover { border-color: var(--cy); }
+#pause { align-items: center; justify-content: center; background: rgba(5,3,14,.72); backdrop-filter: blur(3px); z-index: 5; }
+#pause .card { background: var(--panel); border: 1px solid var(--line); padding: 26px; }
+#pause h1 { font-size: clamp(36px, 7vw, 60px); }
+#pause .col { display: grid; gap: 10px; }
+#touch { position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px)); pointer-events: none; }
+body.touch #touch { display: flex; }
+#touch .grp { display: flex; gap: 10px; pointer-events: auto; }
+#touch button { width: 70px; height: 70px; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); font: 400 14px var(--display); letter-spacing: .06em; touch-action: none; }
+#touch button.on { background: rgba(25,240,255,.3); border-color: var(--cy); }
+body.touch .bl { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+body.touch .br { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+#err { position: fixed; inset: 0; display: none; place-items: center; padding: 24px; background: var(--bg); text-align: center; color: var(--ink); font-size: 18px; }
+@media (max-width: 560px) { .meta { font-size: 12px; } .meta b { font-size: 15px; } .keys { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { #banner.pop { animation-duration: 1.4s; } }
+a.go { text-decoration: none; display: inline-flex; align-items: center; }
+</style>
+
+<canvas id="gl"></canvas>
+
+<div id="hud" hidden>
+  <div class="tl">
+    <div class="pos"><b id="pos">6</b><span>/6</span></div>
+    <div class="meta">
+      <div>VOLTA<b id="lap">1/3</b></div>
+      <div>TEMPO<b id="time">0:00.00</b></div>
+      <div>MELHOR<b id="best">--</b></div>
+    </div>
+  </div>
+  <div class="tr"><canvas id="map" width="190" height="190"></canvas></div>
+  <div class="br">
+    <div class="gear">MARCHA <span id="gear">1</span></div>
+    <div class="spd"><b id="spd">0</b><i>KM/H</i></div>
+    <div class="tach" id="tach"></div>
+  </div>
+  <div class="bl"><span>NITRO</span><div class="bar" id="nbar"><i id="nfill"></i></div></div>
+  <button id="pauseBtn" aria-label="Pausar ou desistir (Esc)">PAUSAR / SAIR</button>
+  <div id="banner"></div>
+  <div id="toast"></div>
+</div>
+
+<div class="screen" id="menu">
+  <div class="card">
+    <div class="kicker">Corrida de rua · 3 voltas · 5 rivais</div>
+    <h1>Midnight<em>Circuit</em></h1>
+    <p class="sub">Escolha o circuito, derrape nas curvas para carregar o nitro e abra vantagem sobre os rivais.</p>
+    <div class="circuits" role="radiogroup" aria-label="Circuito" id="circuits"></div>
+    <div class="models" role="radiogroup" aria-label="Modelo do carro" id="models"></div>
+    <div class="swatches" role="radiogroup" aria-label="Cor do carro" id="swatches"><span>PINTURA</span></div>
+    <div class="row">
+      <button class="go" id="start" disabled>Carregando…</button>
+      <a class="go ghost" id="openEditor" href="/editor">Editor de Circuitos</a>
+    </div>
+    <dl class="keys">
+      <dt>W / S ou ↑ ↓</dt><dd>acelerar e frear / ré</dd>
+      <dt>A / D ou ← →</dt><dd>direção</dd>
+      <dt>ESPAÇO</dt><dd>freio de mão (derrapagem)</dd>
+      <dt>SHIFT</dt><dd>nitro</dd>
+      <dt>R · M · B · ESC</dt><dd>voltar à pista · música · bloom · pausar/desistir</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="screen" id="result" hidden>
+  <div class="card">
+    <div class="kicker">Fim da corrida</div>
+    <h1 id="rTitle">1º lugar</h1>
+    <div class="stats">
+      <div>TEMPO TOTAL<b id="rTime">0:00.00</b></div>
+      <div>MELHOR VOLTA<b id="rBest">0:00.00</b></div>
+    </div>
+    <div class="row"><button class="go" id="again">Correr de novo</button><button class="go ghost" id="toMenu">Trocar circuito</button></div>
+  </div>
+</div>
+
+<div class="screen" id="pause" hidden>
+  <div class="card">
+    <div class="kicker">Corrida pausada</div>
+    <h1>Pausa</h1>
+    <div class="col">
+      <button class="go" id="resume">Continuar</button>
+      <button class="go ghost" id="restart">Reiniciar corrida</button>
+      <button class="go ghost" id="quit">Desistir e trocar circuito</button>
+    </div>
+    <dl class="keys"><dt>ESC ou P</dt><dd>pausar / continuar</dd></dl>
+  </div>
+</div>
+
+<div id="touch">
+  <div class="grp"><button data-k="l" aria-label="Esquerda">◀</button><button data-k="r" aria-label="Direita">▶</button></div>
+  <div class="grp"><button data-k="hand">DRIFT</button><button data-k="brk">FREIO</button><button data-k="nit">NITRO</button></div>
+</div>
+<div id="err"><div id="errMsg"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="js/constants.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/particles.js"></script>
+<script src="js/tracks.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/vehicles.js"></script>
+<script src="js/mechanics.js"></script>
+<script src="js/main.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>
