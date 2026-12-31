@@ -248,7 +248,7 @@ function applyEditorLighting() {
       selLoad.appendChild(opt);
     });
     if (CIRCUITS[curId]) selLoad.value = curId;
-    linkPlay.href = '/?circuit=' + encodeURIComponent(curId);
+    linkPlay.href = './?circuit=' + encodeURIComponent(curId);
   }
 
   function updateRestoreButton() {
