@@ -139,7 +139,7 @@ function buildWorld(id) {
   buildMap(); placeOnGrid(); ais.forEach(updateAIVisual);
   document.querySelectorAll('.circ').forEach(b => b.setAttribute('aria-checked', String(b.dataset.id === id)));
   const edLink = $('openEditor');
-  if (edLink) edLink.href = '/editor?circuit=' + encodeURIComponent(id);
+  if (edLink) edLink.href = 'editor.html?circuit=' + encodeURIComponent(id);
 }
 function selectCircuit(id, force) {
   if ((!force && circ.id === id) || state !== 'menu') return;
