@@ -773,7 +773,7 @@ function buildMountains() {
   if (circ.desert) { buildDesertProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); buildDesertExtras(); }
   else if (circ.hawaii) { buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size); const hk = makeKit(); buildChevrons(hk); hk.finish(); buildBirds('gull'); }
   else if (circ.paris) { buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); buildBirds('pigeon'); }
-  else if (circ.paz) { buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); const pk = makeKit(); buildChevrons(pk); pk.finish(); buildBirds('condor'); }
+  else if (circ.paz) { buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, terrainSampler(pos, size, SEG, cx, cz)); const pk = makeKit(); buildChevrons(pk); pk.finish(); buildBirds('condor'); }
   else {
   // pines
   const NT = 900;
@@ -1741,7 +1741,15 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
   // ---------- trees, lamps, Morris columns, Metro entrances, Wallace fountains, Kiosques ----------
   const NTR = 900;
   const trunkG = new THREE.CylinderGeometry(.22, .34, 5.5, 6); trunkG.translate(0, 2.75, 0);
-  const crownG = new THREE.IcosahedronGeometry(2.4, 2); crownG.scale(1, .8, 1);
+  const crownG = new THREE.IcosahedronGeometry(2.8, 2);
+  // Displace by direction so coincident vertices on adjacent facets stay together.
+  const foliage = crownG.attributes.position;
+  for (let i = 0; i < foliage.count; i++) {
+    const x = foliage.getX(i), y = foliage.getY(i), z = foliage.getZ(i);
+    const f = 1 + .13 * Math.sin(x * 3 + z) * Math.cos(z * 4 - y * 2);
+    foliage.setXYZ(i, x * f, y * f * .84, z * f);
+  }
+  crownG.computeVertexNormals();
   const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x6c6254, roughness: 1 }), NTR);
   const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95, flatShading: true }), NTR * 2);
   let ntr = 0, ncr = 0;
@@ -1751,7 +1759,37 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
     for (let c = 0; c < 2; c++) { m4.compose(ps.set(x + (c ? .9 : -.5) * s, y + 6.2 * s + c * 1.4, z + (c ? -.6 : .7) * s), q, sc.set(s * (1 - c * .15), s, s * (1 - c * .15))); crowns.setMatrixAt(ncr, m4); if (fall) col.setRGB(.55 + g * .2, .38 + g * .1, .1); else col.setRGB(.2 + g * .1, .38 + g * .12, .1 + g * .05); crowns.setColorAt(ncr++, col); }
   };
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x1f3b2d, roughness: .5, metalness: .5 });
-  const poleG = new THREE.CylinderGeometry(.09, .16, 6, 6); poleG.translate(0, 3, 0); const headG = new THREE.SphereGeometry(.42, 8, 6); headG.translate(0, 6.3, 0);
+  // Cast-iron bases and lantern cornices share one lathed profile per avenue lamp.
+  const poleG = new THREE.LatheGeometry([
+    [.34, 0], [.34, .22], [.23, .3], [.2, 1], [.13, 1.17], [.085, 5.6],
+    [.24, 5.86], [.39, 5.91], [.39, 6], [.07, 6], [.07, 6.61],
+    [.5, 6.61], [.5, 6.68], [.15, 6.96], [.05, 7.2], [0, 7.2]
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 8);
+  const headG = new THREE.CylinderGeometry(.44, .29, .68, 8).translate(0, 6.3, 0);
+  const banners = makeKit();
+  const bannerMap = canvasTex(256, 512, g => {
+    g.fillStyle = '#102653'; g.fillRect(0, 0, 256, 512);
+    g.strokeStyle = '#f7c669'; g.lineWidth = 5; g.strokeRect(10, 10, 236, 492);
+    g.fillStyle = '#fff5d7'; g.font = 'bold 64px serif'; g.textAlign = 'center';
+    g.fillText('PARIS', 128, 92, 212);
+    g.fillStyle = '#ffcc6d'; g.beginPath(); g.arc(128, 234, 92, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#102653';
+    g.fill(new Path2D('M125 152 H131 Q134 278 211 367 H171 Q128 288 85 367 H45 Q122 278 125 152'));
+    g.fillRect(78, 291, 100, 10); g.fillRect(100, 249, 56, 7);
+    g.fillStyle = '#ffcc6d'; g.fill(new Path2D('M128 251 L112 289 H144 Z'));
+    ['#285cd3', '#fff7e5', '#e33047'].forEach((c, i) => {
+      g.fillStyle = c; g.fillRect(20 + i * 72, 398, 72, 94);
+    });
+  });
+  const cloth = banners.inst(new THREE.PlaneGeometry(1.36, 2.72),
+    new THREE.MeshBasicMaterial({ map: bannerMap, side: THREE.DoubleSide }), 256);
+  const rods = banners.inst(new THREE.BoxGeometry(1.65, .09, .09), lampMat, 256);
+  const hangBanner = (i, side, offset, top) => {
+    const [x, z] = banners.at(i, side, offset - .81);
+    const yaw = Math.atan2(tx[i], tz[i]) + Math.PI;
+    banners.put(rods, x, top, z, yaw, 1, 1, 1);
+    banners.put(cloth, x, top - 1.36, z, yaw, 1, 1, 1);
+  };
   const NL = 420, poles = new THREE.InstancedMesh(poleG, lampMat, NL), heads = new THREE.InstancedMesh(headG, new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: 0xffe9b0, emissiveIntensity: .6, roughness: .4 }), NL);
   let nl = 0; const addLamp = (x, y, z) => { if (nl >= NL) return; m4.compose(ps.set(x, y, z), q.identity(), sc.set(1, 1, 1)); poles.setMatrixAt(nl, m4); heads.setMatrixAt(nl, m4); nl++; };
   const posterTex = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { g.fillStyle = ['#c0392b', '#2c5aa0', '#e0a800', '#222', '#3a8a5a'][i % 5]; g.fillRect(i * 14 + 1, 4 + (i % 3) * 3, 12, h - 10 - (i % 3) * 5); } });
@@ -1908,7 +1946,13 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
     if (rnd() < .1 || nearRiver(x, z, 6)) continue;
     const dK = Math.hypot(x - K[0], z - K[1]); if (dK < KR - 8) continue;
     addTree(x, elev[i] - .03, z);
-    if (i % 8 === 1) addLamp(px[i] + nx[i] * sd * (HALF + 1.9), elev[i] - .03, pz[i] + nz[i] * sd * (HALF + 1.9));
+    // Keep lanterns between crowns and leave bridge lighting to the parapets.
+    if (i % 8 !== 1) continue;
+    const k = i + 2, offLamp = HALF + 1.9;
+    const [lx, lz] = banners.at(k, sd, offLamp);
+    if (nearRiver(lx, lz, 6) || isBridgeWall(k)) continue;
+    addLamp(lx, elev[k] - .03, lz);
+    if (i % 16 === 1) hangBanner(k, sd, offLamp, elev[k] + 5.48);
   }
   // Champ-de-Mars lawns: tree-lined alleys flanking the tower
   for (let k = -6; k <= 6; k++) for (const sd of [-1, 1]) { const x = E[0] + k * 24, z = E[1] + sd * 112; if (Math.abs(k) > 1 || true) { const t = terrainH(x, z); if (t.d > 20 && !nearRiver(x, z, 10)) addTree(x, t.y, z); } }
@@ -2107,6 +2151,7 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
             // Mount gold lamp post squarely atop the pilaster
             if (blend > 0) {
               m4.compose(ps.set(postX, elev[k] + postH, postZ), q.identity(), sc.set(1, 1, 1));
+              if (j % 8 === 2 && blend >= 4) hangBanner(k, sd, offIn + .21, elev[k] + postH + 3.95);
               lamps.setMatrixAt(ngl, m4); globes.setMatrixAt(ngl, m4); ngl++;
             }
           }
@@ -2135,6 +2180,7 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
       }
     });
 
+    banners.finish();
     lamps.count = globes.count = ngl; lamps.frustumCulled = globes.frustumCulled = false; world.add(lamps, globes);
   }
 
@@ -2418,7 +2464,73 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
   }
 }
 
-function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
+// Sample the rendered triangles. On switchbacks the nearest road changes abruptly
+// between terrain vertices, so terrainH alone can leave buildings in mid-air.
+function terrainSampler(pos, size, segments, cx, cz) {
+  return (x, z) => {
+    const u = clamp(((x - cx) / size + .5) * segments, 0, segments - 1e-6);
+    const v = clamp(((z - cz) / size + .5) * segments, 0, segments - 1e-6);
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    const k = j * (segments + 1) + i;
+    const right = pos.getY(k + 1), down = pos.getY(k + segments + 1);
+    return a + b <= 1
+      ? pos.getY(k) * (1 - a - b) + right * a + down * b
+      : pos.getY(k + segments + 2) * (a + b - 1) + right * (1 - b) + down * (1 - a);
+  };
+}
+
+// Eroded clay spires with fluted sides, narrow necks and exposed strata.
+function lunarSpire() {
+  const rings = [[0, 1.25, .52], [.32, .86, .78], [.37, .8, .56],
+    [.41, .83, .94], [.73, .39, .82], [.84, .22, .64], [.89, .31, 1], [1, .07, 1.15]];
+  const verts = [], colors = [], indices = [];
+  rings.forEach(([y, radius, light], row) => {
+    for (let j = 0; j < 10; j++) {
+      const a = j * Math.PI / 5, r = radius * (j % 2 ? .72 : 1);
+      verts.push(Math.cos(a) * r + y * y * .26, y + .022 * Math.sin(a * 2 + y), Math.sin(a) * r);
+      colors.push(light, light * .96, light * .89);
+      if (!row) continue;
+      const k = row * 10 + j, next = row * 10 + (j + 1) % 10;
+      indices.push(k - 10, k, next, k - 10, next, next - 10);
+    }
+  });
+  const cap = (rings.length - 1) * 10;
+  for (let j = 1; j < 9; j++) indices.push(cap, cap + j + 1, cap + j);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildYungas(ground) {
+  const kit = makeKit();
+  // Local sequence keeps the cable cars and city layout stable.
+  let seed = 372;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const mat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 });
+  const rock = kit.inst(new THREE.DodecahedronGeometry(1), mat, M);
+  const leaf = kit.inst(new THREE.IcosahedronGeometry(1), mat, M * 4);
+  for (let i = Math.ceil(.22 * M); i < .44 * M; i++) {
+    for (const side of [-1, 1]) for (const distance of [22, 40]) {
+      const [x, z] = kit.at(i, side, distance + rand() * 10);
+      if (terrainH(x, z).d < 21 || rand() < .14) continue;
+      const y = ground(x, z), h = 5 + rand() * 10;
+      kit.put(rock, x, y - 1, z, rand() * 6, 4, h, 4, [.19, .17, .13]);
+      for (let j = 0; j < 4; j++) {
+        const a = j * 2.4, s = 2 + rand() * 2;
+        const tint = .55 + rand() * .45;
+        kit.put(leaf, x + Math.cos(a) * 2, y + h * (.26 + j * .19) - 1,
+          z + Math.sin(a) * 2, a, s, s * .85, s, [.09 * tint, .29 * tint, .065 * tint]);
+      }
+    }
+  }
+  kit.finish();
+}
+
+function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
+  buildYungas(ground);
   const col = new THREE.Color();
   // ---- Andean hillside city (4 NFS-style sectors): El Valle, Yungas, El Alto Cholets, Valle de la Luna ----
   const rnd = () => srnd(), pick = a => a[Math.floor(rnd() * a.length)];
@@ -2541,7 +2653,7 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
   for (let tries = 0; tries < 20000 && nh < NR; tries++) {
     const x = cx + (srnd() - .5) * (x1 - x0 + 900), z = cz + (srnd() - .5) * (z1 - z0 + 900), t = terrainH(x, z);
     if (t.d < 15 || t.d > 270 || srnd() > clamp(1.2 - t.d / 230, .2, 1)) continue;
-    const ty = t.y, ti = t.i, td = t.d, u = ti / M;
+    const ty = ground(x, z), ti = t.i, td = t.d, u = ti / M;
     const key = Math.floor(x / 11) * 100003 + Math.floor(z / 11); if (taken.has(key)) continue;
     // Sector-driven architecture density & style
     const r = rnd(), near = td < 60;
@@ -2767,15 +2879,15 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
     worldAnim.push(dt => { wfTex.offset.y = (wfTex.offset.y + dt * 1.4) % 1; });
 
     // Valle de la Luna eroded hoodoo spires & Andean eucalyptus/queñua trees
-    const hoodoo = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7).translate(0, .5, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95, flatShading: true }), 220);
+    const hoodoo = new THREE.InstancedMesh(lunarSpire(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: true }), 220);
     const hoodooCols = ['#b96e46', '#c9885b', '#9e5335', '#d5a176'];
     let nho = 0;
     for (let k = 0; k < 260 && nho < 220; k++) {
       const i = Math.floor((.68 + rnd() * .29) * M), sd = rnd() < .5 ? -1 : 1, off = 18 + rnd() * 95;
       const x = px[i] + nx[i] * sd * off, z = pz[i] + nz[i] * sd * off, t = terrainH(x, z);
       if (t.d < 16) continue;
-      const rad = 1.4 + rnd() * 2.8, hh = 6 + rnd() * 18;
-      q.setFromAxisAngle(up, rnd() * 6.28); m4.compose(ps.set(x, t.y - 2, z), q, sc.set(rad, hh, rad * (.75 + rnd() * .5)));
+      const rad = Math.min(2.4 + rnd() * 3.2, (t.d - OFFROAD_MAX) / 1.5), hh = 6 + rnd() * 18;
+      q.setFromAxisAngle(up, rnd() * 6.28); m4.compose(ps.set(x, ground(x, z) - 2, z), q, sc.set(rad, hh, rad * (.75 + rnd() * .5)));
       hoodoo.setMatrixAt(nho, m4); col.set(pick(hoodooCols)); hoodoo.setColorAt(nho, col); nho++;
     }
     hoodoo.count = nho; hoodoo.frustumCulled = false; world.add(hoodoo);
@@ -2789,7 +2901,7 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
       const sd = rnd() < .5 ? -1 : 1, off = 16 + rnd() * 60, x = px[i] + nx[i] * sd * off, z = pz[i] + nz[i] * sd * off, t = terrainH(x, z);
       if (t.d < 15) continue;
       const s = .7 + rnd() * .8;
-      q.setFromAxisAngle(up, rnd() * 6.28); m4.compose(ps.set(x, t.y - .4, z), q, sc.set(s, s, s));
+      q.setFromAxisAngle(up, rnd() * 6.28); m4.compose(ps.set(x, ground(x, z) - .4, z), q, sc.set(s, s, s));
       trk.setMatrixAt(ntr, m4); crn.setMatrixAt(ntr, m4);
       col.setRGB(.24 + rnd() * .1, .36 + rnd() * .12, .18 + rnd() * .06); crn.setColorAt(ntr, col); ntr++;
     }
