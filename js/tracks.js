@@ -146,14 +146,18 @@ function frameAt(s) {
 
 function heightAt(s) { const i = Math.floor(s), f = s - i; return lerp(elev[sIdx(i)], elev[sIdx(i + 1)], f); }
 function slopeAt(s) { return slope[sIdx(Math.floor(s))]; }
-function ribbon(offA, hA, offB, hB, vScale, mat) {
+function ribbon(offA, hA, offB, hB, vScale, mat, include) {
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= M; i++) {
     const k = i % M, v = i * segLen / vScale;
     pos.push(px[k] + nx[k] * offA, elev[k] + hA, pz[k] + nz[k] * offA, px[k] + nx[k] * offB, elev[k] + hB, pz[k] + nz[k] * offB);
     uv.push(0, v, 1, v);
   }
-  for (let i = 0; i < M; i++) { const a = 2 * i, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+  for (let i = 0; i < M; i++) {
+    if (include && !include(i)) continue;
+    const a = 2 * i, b = a + 1, c = a + 2, d = a + 3;
+    idx.push(a, b, c, b, d, c);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -187,8 +191,9 @@ function buildRoad() {
     // lane lines, worn and slightly broken up
     g.fillStyle = 'rgba(238,238,248,.93)'; g.fillRect(.025 * w, 0, 9 * S, h); g.fillRect(.975 * w - 9 * S, 0, 9 * S, h);
     g.fillStyle = 'rgba(238,238,248,.88)'; for (const u of [1 / 3, 2 / 3]) g.fillRect(u * w - 4 * S, 0, 8 * S, h * .42);
-    for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${base[0]},${base[1]},${base[2]},${.3 + srnd() * .5})`; const u = [.025, .975 - 9 / 512, 1 / 3 - 4 / 512, 2 / 3 - 4 / 512][i & 3]; g.fillRect(u * w + srnd() * 8 * S, srnd() * h * (i & 3 > 1 ? .42 : 1), 1 + srnd() * 3 * S, 2 + srnd() * 5 * S); }
+    for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${base[0]},${base[1]},${base[2]},${.3 + srnd() * .5})`; const u = [.025, .975 - 9 / 512, 1 / 3 - 4 / 512, 2 / 3 - 4 / 512][i & 3]; g.fillRect(u * w + srnd() * 8 * S, srnd() * h * ((i & 3) > 1 ? .42 : 1), 1 + srnd() * 3 * S, 2 + srnd() * 5 * S); }
   }, true);
+  blendScan(asphalt, 'asphalt', 2, 3, night ? .60 : .66);
   asphalt.wrapS = THREE.ClampToEdgeWrapping;
   let roadMat;
   if (night) {
@@ -215,20 +220,35 @@ function buildRoad() {
         color: 0xffffff, roughness: .9, metalness: 0,
         map: (() => { const t = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#0a0817'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(120,80,255,.22)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h); }, true); t.repeat.set(400, 400); return t; })()
       }));
+    blendScan(ground.material.map, 'asphalt', 1, 1, .7);
     ground.rotation.x = -Math.PI / 2; ground.position.y = -.06; world.add(ground);
   }
 
   // Flush ground-level rumble curbs (zebras) & sloping roadside shoulders (no raised guardrails blocking visibility)
-  const curbTex = (c1, c2) => canvasTex(128, 128, (g, w, h) => {
+  const curbTex = (c1, c2) => blendScan(canvasTex(128, 512, (g, w, h) => {
     g.fillStyle = c2; g.fillRect(0, 0, w, h);
     g.fillStyle = c1; g.fillRect(0, 0, w, h / 2);
+    // Ribbed concrete, edge wear and tyre scuffs. Keep the track RNG untouched.
+    for (let y = 0; y < h; y += 16) {
+      g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(0, y, w, 3);
+      g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, y + 3, w, 2);
+    }
+    for (let i = 0; i < 170; i++) {
+      const x = (i * i * 7 + i * 23) % w, y = (i * 89) % h;
+      g.fillStyle = i % 3 ? 'rgba(52,48,43,.23)' : 'rgba(200,192,173,.35)';
+      g.fillRect(x, y, 2 + i % 6, 2 + i % 9);
+    }
+    const shade = g.createLinearGradient(0, 0, w, 0);
+    shade.addColorStop(0, 'rgba(28,24,24,.45)'); shade.addColorStop(.1, 'rgba(40,34,31,.08)');
+    shade.addColorStop(.7, 'rgba(20,18,16,0)'); shade.addColorStop(1, 'rgba(18,14,12,.43)');
+    g.fillStyle = shade; g.fillRect(0, 0, w, h);
     // Subtle bevel lines between concrete blocks
     g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, h / 2 - 2, w, 3); g.fillRect(0, h - 2, w, 2);
     if (night) {
       g.fillStyle = 'rgba(255,255,255,.88)';
       g.fillRect(0, 0, 10, h);
     }
-  }, true);
+  }, true), 'asphalt', 1, 3, .64);
   const cPrimaryL = night ? '#19d8ff' : (circ.rail ? circ.rail[0] : circ.desert ? '#e8731c' : '#d62d2d');
   const cPrimaryR = night ? '#ff2bd6' : cPrimaryL;
   const cSecondary = night ? '#141126' : (circ.rail ? circ.rail[1] : circ.desert ? '#f4ead8' : '#f1f1f4');
@@ -236,6 +256,7 @@ function buildRoad() {
   const curbR = new THREE.MeshStandardMaterial({ map: curbTex(cPrimaryR, cSecondary), roughness: .75, metalness: night ? .25 : .05, emissive: night ? 0x4a0b3a : 0x000000, emissiveIntensity: night ? .45 : 0, side: THREE.DoubleSide });
   const apronCol = night ? 0x0e0c1d : circ.desert ? 0xb57448 : circ.paz ? 0x7a6552 : circ.paris ? 0x565a62 : circ.hawaii ? 0x486e3a : 0x4a6638;
   const apronMat = new THREE.MeshStandardMaterial({ color: apronCol, roughness: .92, metalness: 0, side: THREE.DoubleSide });
+  if (!night && !circ.paris) groundScan(apronMat, landscapeScan(), 2, 16, 3);
   const cIn = HALF, cOut = HALF + 1.25, aOut = HALF + 3.2;
   const apronDrop = circ.paris ? -.03 : -1.25;
   world.add(
@@ -244,6 +265,23 @@ function buildRoad() {
     ribbon(cOut, .008, aOut, apronDrop, 16, apronMat),
     ribbon(-cOut, .008, -aOut, apronDrop, 16, apronMat)
   );
+
+  if (night || circ.paris || circ.paz) {
+    const paving = new THREE.MeshStandardMaterial({
+      map: sidewalkMap(night), roughness: night ? .42 : .92,
+      color: night ? 0xffffff : circ.paz ? 0x896f5f : 0x858585,
+      envMapIntensity: night ? 1 : .28, metalness: night ? .24 : 0, side: THREE.DoubleSide
+    });
+    // Pave El Valle and El Alto only. Keep the Paris bridges and Louvre clear.
+    const urban = i => circ.paz ? i < .22 * M || (i >= .44 * M && i < .68 * M)
+      : !isBridgeWall(i) && !isCobbleZone(i);
+    const outside = night ? 18 : circ.paz ? 18.5 : 17.1;
+    for (const side of [-1, 1]) {
+      const walk = ribbon(side * cOut, .05, side * outside, .05, 6, paving, urban);
+      walk.name = 'sidewalk'; walk.receiveShadow = true; world.add(walk);
+      if (circ.paz) world.add(ribbon(side * outside, .05, side * outside, -3.2, 16, apronMat, urban));
+    }
+  }
 
   // Low-profile (6 cm) reflective cat's-eye road studs (olhos de gato) along outer curb edge
   {

@@ -269,8 +269,13 @@ function extractWorldArtifacts() {
   const euler = new THREE.Euler(), box3 = new THREE.Box3(), sz = new THREE.Vector3(), ctr = new THREE.Vector3();
   const skipNames = new Set(['terrain', 'terrain-skirt', 'road', 'cobbleRoad', 'river', 'sea']);
 
+  // The 2D plan is built before GLB downloads finish. Use reserved footprints.
+  const batches = circuitLots.get(world);
+  if (batches) for (const lots of batches.values()) {
+    for (const { x, z, width, depth, yaw } of lots) blds.push({ x, z, w: width, d: depth, yaw });
+  }
   for (const child of world.children) {
-    if (!child.visible || skipNames.has(child.name)) continue;
+    if (!child.visible || skipNames.has(child.name) || child.name.startsWith('lots-')) continue;
     if (child.name && child.name.startsWith('custom-glb:')) continue;
     if (child.isPoints || child.isLineSegments || child.isSprite) continue;
 

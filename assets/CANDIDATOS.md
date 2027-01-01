@@ -1,6 +1,6 @@
-# Pesquisa visual para a próxima rodada
+# Pesquisa visual dos circuitos
 
-Esta lista reúne candidatos para teste. A versão atual continua com os assets de [CREDITS.md](CREDITS.md). Os tamanhos e contagens abaixo vêm das páginas dos autores. Os arquivos ainda não foram incorporados nem medidos no jogo.
+O jogo já usa modelos de três coleções e sete materiais. Veja em [CREDITS.md](CREDITS.md) a seleção por circuito, autoria e otimizações. Os números das tabelas abaixo se referem aos arquivos originais. O Ultimate Buildings Pack permanece como alternativa para bairros distantes. A cota de download impediu a avaliação desse pacote nesta rodada. Old Tyre continua como referência para uma futura revisão dos pneus.
 
 ## Construções
 
