@@ -24,7 +24,7 @@ Runtime code is organized as classic browser `<script>` tags loaded sequentially
 - **Track resolution & spatial coupling**: Every circuit is sampled into `M = 640` uniform closed-loop spline segments (`LIMIT = 8.3 < HALF = 9 < CURB_MAX = 10.2 < OFFROAD_MAX = 14.8`). Paris bridge walls (`[352..394]`, `[606..639, 0..8]`) and Louvre cobblestone ranges (`[548..576]`/`577`) are coupled to `M = 640`.
 - **Single-threaded scratch object reuse**: `frameAt()` (`_f`) and `terrainH()` (`_t`) reuse module-level mutable result objects; callers must read fields immediately before invoking either helper again.
 - **Deterministic circuit rebuilds**: Switching circuits resets PRNG `seed = 20261020`, clears `worldAnim`, disposes all geometries/materials/textures in `world` except shared `glowTex`, and rebuilds track, environment, lighting, sky, road, scenery, minimap, and 6-car starting grid.
-- **Bounded GPU & memory pools**: Particle emission uses a fixed 500-slot ring buffer, speed lines use 230 segments, and all scenery `InstancedMesh` builders enforce explicit capacity guards before matrix/color writes.
+- **Bounded GPU & memory pools**: Particle emission uses a fixed 500-slot ring buffer, speed lines use 48 peripheral segments, and all scenery `InstancedMesh` builders enforce explicit capacity guards before matrix/color writes.
 - **Adaptive frame quality**: The main loop clamps `dt <= 0.05s` and automatically disables bloom, then drops `pixelRatio` to `1`, if 3-second average FPS falls below `26` during active gameplay.
 
 ## Global Side Effects
@@ -37,3 +37,9 @@ Runtime code is organized as classic browser `<script>` tags loaded sequentially
 ## System Verification
 
 - Run: `<test-command>` (no automated test suite manifest found; serve or open [index.html](./index.html) in a WebGL-capable browser).
+
+## Race simulation checks
+
+Run `node tests/race.cjs /path/to/three.min.js` with a local copy of Three.js r128. With `three@0.128.0` already installed, run `node tests/race.cjs`. This headless check exercises the six circuits, lapped and moving traffic, acceleration at different frame rates, braking, reverse, nitro depletion, drift recovery and bumper contact. It does not measure rendering performance.
+
+See [visual asset candidates](assets/CANDIDATOS.md) for the next scenery pass.

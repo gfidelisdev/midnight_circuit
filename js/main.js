@@ -37,7 +37,8 @@ function setupComposer() {
         vec2 d = vUv - 0.5; float r = dot(d, d);
         vec2 off = d * aberr * (0.4 + r * 2.0);
         vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-        if (blur > 0.0004) { vec3 acc = c; for (int i = 1; i < 6; i++) acc += texture2D(tDiffuse, vUv - d * blur * float(i)).rgb; c = acc / 6.0; }
+        float edgeBlur = blur * smoothstep(0.04, 0.32, r);
+        if (edgeBlur > 0.0004) { vec3 acc = c; for (int i = 1; i < 6; i++) acc += texture2D(tDiffuse, vUv - d * edgeBlur * float(i)).rgb; c = acc / 6.0; }
         c = aces(c * exposure * tint);
         c = pow(c, vec3(gam));
         float l = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(l), c, sat);
@@ -63,7 +64,7 @@ function resize() {
 /* ======================= main loop ======================= */
 let last = 0, fpsAcc = 0, fpsN = 0, fpsT = 0;
 function update(dt) {
-  if (state === 'paused') return;
+  if (state === 'paused' || dt <= 0) return;
   if (state === 'countdown') {
     const prev = Math.ceil(countT); countT -= dt; const now = Math.ceil(countT);
     if (now !== prev && now > 0) { banner(String(now)); beep(520, .18); }
@@ -71,9 +72,22 @@ function update(dt) {
   } else if (state === 'race') raceT += dt;
   else if (state === 'finished') raceT += 0;
 
-  const slip = updatePlayer(dt) || 0;
-  ais.forEach(a => { updateAI(a, dt); updateAIVisual(a); const c = a.car; c.group.position.set(a.x, heightAt(a.s), a.z); c.group.rotation.y = a.h; c.group.rotation.x = -Math.atan(slopeAt(a.s)); c.wheels.forEach(w => { w.rotation.x += a.v / .36 * dt; }); brakeLights(c, a.v < a.prevV - .02); a.prevV = a.v; });
-  updateParticles(dt); updateCamera(dt, slip); updateSpeedLines(dt);
+  // Bound the distance travelled per physics step, even at 20 FPS.
+  // Render wheels, HUD, audio and particles only once per frame.
+  const steps = Math.max(1, Math.ceil(dt * 90)), step = dt / steps;
+  for (let n = 0; n < steps; n++) {
+    updatePlayer(step, n === steps - 1);
+    for (const a of ais) { updateAI(a, step); updateAIVisual(a); }
+  }
+  updatePlayerVisual(dt);
+  for (const a of ais) {
+    const c = a.car;
+    c.group.position.set(a.x, heightAt(a.s), a.z);
+    c.group.rotation.y = a.h; c.group.rotation.x = -Math.atan(slopeAt(a.s));
+    c.wheels.forEach(w => { w.rotation.x += a.v / .36 * dt; });
+    brakeLights(c, a.v < a.prevV - .02); a.prevV = a.v;
+  }
+  updateParticles(dt); updateCamera(dt); updateSpeedLines(dt);
   if (state !== 'menu') updateHUD(dt);
   if (finalPass) finalPass.uniforms.blur.value += ((clamp((player.speed - 26) / 36, 0, 1) * .008 + (player.nitroOn ? .007 : 0)) - finalPass.uniforms.blur.value) * Math.min(1, dt * 4);
   worldAnim.forEach(f => f(dt));
@@ -136,7 +150,7 @@ function buildWorld(id) {
   if (circ.night) { buildLamps(); buildCity(); } else buildMountains();   // mountains also builds the desert
   if (typeof spawnCustomObjects === 'function') spawnCustomObjects(circ);
   world.traverse(o => { if (o.isInstancedMesh && o.count === 0) o.visible = false; if (o.name === 'road' || o.name === 'terrain' || o.isInstancedMesh) o.receiveShadow = true; if (o.isInstancedMesh) o.castShadow = true; });
-  buildMap(); placeOnGrid(); ais.forEach(updateAIVisual);
+  buildMap(); placeOnGrid();
   document.querySelectorAll('.circ').forEach(b => b.setAttribute('aria-checked', String(b.dataset.id === id)));
   const edLink = $('openEditor');
   if (edLink) edLink.href = 'editor.html?circuit=' + encodeURIComponent(id);
@@ -205,7 +219,7 @@ function init() {
     setupComposer();
     initParticles(scene, camera);
     player.car = buildCar(PAINTS[0].paint, PAINTS[0].glow, true);
-    AI_STYLE.forEach(s => { const a = { car: buildCar(s.paint, s.glow, false, s.st), glow: s.glow, s: 0, lat: 0, latT: 0, lap: -1, v: 0, top: 50, bump: 0, laneT: 3, prevV: 0, x: 0, z: 0, h: 0 }; ais.push(a); });
+    AI_STYLE.forEach(s => { const a = { car: buildCar(s.paint, s.glow, false, s.st), glow: s.glow, s: 0, lat: 0, latT: 0, lap: -1, v: 0, top: 50, bump: 0, passT: 0, prevV: 0, x: 0, z: 0, h: 0 }; ais.push(a); });
     const qCirc = new URLSearchParams(location.search).get('circuit');
     buildWorld(qCirc && CIRCUITS[qCirc] ? qCirc : 'city');
     resize(); addEventListener('resize', resize);
