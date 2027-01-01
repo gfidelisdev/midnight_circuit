@@ -82,9 +82,12 @@ function update(dt) {
   updatePlayerVisual(dt);
   for (const a of ais) {
     const c = a.car;
+    const yawRate = wrapAng(a.h - c.group.rotation.y) / dt;
+    const steer = Math.atan2(2.5 * yawRate, Math.max(8, a.v));
+    updateSuspension(c, dt, a.v, (a.v - a.prevV) / dt, yawRate * a.v,
+      clamp(steer, -.45, .45), isCobbleZone(a.s) && a.v > 6 ? .22 : 0);
     c.group.position.set(a.x, heightAt(a.s), a.z);
     c.group.rotation.y = a.h; c.group.rotation.x = -Math.atan(slopeAt(a.s));
-    c.wheels.forEach(w => { w.rotation.x += a.v / .36 * dt; });
     brakeLights(c, a.v < a.prevV - .02); a.prevV = a.v;
   }
   updateParticles(dt); updateCamera(dt); updateSpeedLines(dt);
@@ -139,6 +142,7 @@ function applyLighting() {
   if (bloom) { bloom.strength = n ? .75 : d ? .4 : .22; bloom.threshold = n ? .62 : d ? .8 : .95; bloom.radius = n ? .6 : .45; }
   if (finalPass) { const g = circ.grade; finalPass.uniforms.exposure.value = g.exp; finalPass.uniforms.gam.value = g.gam; finalPass.uniforms.sat.value = g.sat; finalPass.uniforms.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); finalPass.uniforms.vig.value = g.vig; }
   glowK = n ? 1 : d ? .55 : .22;
+  setCarLighting(n, d);
   sunVec.set(...(circ.sun || SUN)).normalize(); dirL.castShadow = !n && useShadows;
   if (player.car) { player.car.light.intensity = n ? 1.6 : d ? .6 : .15; player.car.spot.visible = n || d; player.car.spot.intensity = n ? 2.2 : 1.1; }
   ais.forEach(a => { a.car.glowMat.opacity = .95 * glowK; });

@@ -390,11 +390,8 @@ function updatePlayerVisual(dt) {
   const fx = Math.sin(player.h), fz = Math.cos(player.h), lx = fz, lz = -fx;
   const slip = Math.abs(vL);
   car.group.position.set(player.x, player.y, player.z); car.group.rotation.y = player.h; car.group.rotation.x = -Math.atan(player.slope);
-  const sf = clamp(player.speed / 55, 0, 1);
-  car.body.rotation.z = player.steer * sf * .06 + clamp(vL * .004, -.08, .08);
-  car.body.rotation.x = clamp(-acc * .0012, -.05, .05);
-  car.front.forEach(p => { p.rotation.y = player.steer * .45; });
-  car.wheels.forEach(w => { w.rotation.x += vF / .36 * dt; });
+  const steer = player.steer * (.46 - .24 * clamp(player.speed / 55, 0, 1));
+  updateSuspension(car, dt, vF, acc, player.yawRate * vF, steer, player.curb);
   brakeLights(car, player.brake);
   car.flames.forEach(f => { f.visible = nitroOn; if (nitroOn) f.scale.set(1, 1, .7 + Math.random() * .7); });
   car.glowMat.opacity = (.85 + Math.sin(performance.now() * .006) * .1) * glowK;

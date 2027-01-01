@@ -67,9 +67,12 @@ The `js/` package implements the entire client-side runtime for **Midnight Circu
 - `[scenery.js:makeKit]`, `[scenery.js:buildChevrons]`, `[scenery.js:buildBirds]`, `[scenery.js:buildTrain]`, `[scenery.js:buildRails]` — shared instancing kit and reusable chevron, bird flock, rail, and animated train builders.
 
 ### `vehicles.js`
-- `[vehicles.js:CG]`, `[vehicles.js:playerModelIdx]`, `[vehicles.js:carGeos]` — lazy decoded vehicle geometry cache and active player model index.
+- `[vehicles.js:CG]`, `[vehicles.js:playerModelIdx]`, `[vehicles.js:carGeos]` — cached car bodies, shared radial tyres, split-spoke wheels, rotors and active player model index.
 - `[vehicles.js:darkMat]`, `[vehicles.js:tyreMat]`, `[vehicles.js:rimMat]`, `[vehicles.js:discMat]`, `[vehicles.js:glassMat]`, `[vehicles.js:lampMat]`, `[vehicles.js:flameMat]`, `[vehicles.js:blobTex]`, `[vehicles.js:blobMat]` — shared vehicle materials and shadow blob texture.
 - `[vehicles.js:drawDecals]`, `[vehicles.js:populateCarModel]`, `[vehicles.js:buildCar]`, `[vehicles.js:brakeLights]`, `[vehicles.js:setPlayerStyle]`, `[vehicles.js:setPlayerModel]` — car construction, dynamic decal painting, brake-light toggling, and menu style/model switching.
+
+- `setCarLighting` builds one prefiltered environment for all cars on circuit change and releases the previous render target. The headlight pools use a shared texture.
+- `updateSuspension` animates pitch, roll and curb travel on the body. Wheel hubs stay in vehicle space. Run `node tests/vehicles.cjs /path/to/three.min.js` with Three.js r128 for geometry and motion checks.
 
 ### `mechanics.js`
 - `[mechanics.js:state]`, `[mechanics.js:raceT]`, `[mechanics.js:lapStart]`, `[mechanics.js:countT]`, `[mechanics.js:goT]`, `[mechanics.js:shake]`, `[mechanics.js:camYaw]`, `[mechanics.js:bannerT]`, `[mechanics.js:prePause]`, `[mechanics.js:paintIdx]` — race state machine (`'menu' | 'countdown' | 'race' | 'paused' | 'finished'`) and timers.
