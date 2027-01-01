@@ -254,12 +254,6 @@ function buildCity() {
   const zoneOf = i => { const u = i / M; for (const z of Z) if (u >= z[0] && u < z[1]) return z[2]; return 'down'; };
   const clear = (x, z, r, skipI) => { for (let k = 0; k < M; k += 2) if (Math.hypot(x - px[k], z - pz[k]) < r) return false; return true; };
   const sideOfPoint = (i, sd, off) => [px[i] + nx[i] * sd * off, pz[i] + nz[i] * sd * off];
-  // ---- sidewalks ----
-  {
-    const paving = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#14112a'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(150,120,255,.22)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h); g.strokeRect(w / 2, 0, w / 2, h / 2); g.strokeRect(0, h / 2, w / 2, h / 2); }, true);
-    const sw = new THREE.MeshStandardMaterial({ map: paving, roughness: .35, metalness: .35, envMapIntensity: 1.1, side: THREE.DoubleSide });
-    world.add(ribbon(HALF + 1.2, .08, HALF + 9, .08, 8, sw), ribbon(-HALF - 1.2, .08, -HALF - 9, .08, 8, sw));
-  }
   // ---- buildings (16 distinct 3D low-poly Kenney models across skyscrapers, commercial & industrial, with shader facade) ----
   const cMat = cityFacadeMat();
   const skyKeys = ['sky0', 'sky1', 'sky2', 'sky3', 'sky4', 'tow0', 'tow1', 'tow2', 'tow3'];
@@ -314,6 +308,7 @@ function buildCity() {
       bs.position.set(x - side * lx * (w / 2 + 1.2), 9 + rr() * 6, z - side * lz * (w / 2 + 1.2)); bs.rotation.y = yaw; world.add(bs);
     }
   };
+  let shopLots = 0;
   // street walls, zone by zone
   for (const side of [-1, 1]) {
     let i = 0;
@@ -331,7 +326,9 @@ function buildCity() {
       const off = HALF + setback + d / 2, [x, z] = sideOfPoint(j, side, off), rad = Math.hypot(w, d) / 2;
       let ok = true;
       for (let k = 0; k < M; k += 2) { if (Math.abs(sIdx(k - j)) < 30 || Math.abs(M - Math.abs(sIdx(k - j))) < 30) continue; if (Math.hypot(x - px[k], z - pz[k]) < HALF + 7 + rad) { ok = false; break; } }
-      if (ok) addB(x, z, Math.atan2(tx[j], tz[j]), d, h, w, side, zn);   // (x = across, z = along the road)
+      if (ok && zn === 'strip' && shopLots++ % 6 === 0) {
+        buildingLot('downtown', x, -.08, z, Math.atan2(tx[j], tz[j]) - side * Math.PI / 2, w, Math.min(31, h), d);
+      } else if (ok) addB(x, z, Math.atan2(tx[j], tz[j]), d, h, w, side, zn);   // (x = across, z = along the road)
       i += steps;
     }
   }
@@ -766,14 +763,16 @@ function buildMountains() {
       cols[k * 3] = lerp(cols[k * 3], rc[0] * v, f); cols[k * 3 + 1] = lerp(cols[k * 3 + 1], rc[1] * v, f); cols[k * 3 + 2] = lerp(cols[k * 3 + 2], rc[2] * v, f);
     }
   }
-    const terrain = new THREE.Mesh(geo, addDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: .3 }), { amp: circ.desert ? .8 : 1.1, bump: circ.desert ? 1.2 : 1, slope: true, rock: circ.desert ? [.52, .3, .2] : circ.hawaii ? [.22, .19, .16] : circ.paz ? [.46, .39, .34] : [.43, .41, .39], scale: circ.desert ? .8 : 1 }));
+  const terrain = new THREE.Mesh(geo, addDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: .3 }), { amp: circ.desert ? .8 : 1.1, bump: circ.desert ? 1.2 : 1, slope: true, rock: circ.desert ? [.52, .3, .2] : circ.hawaii ? [.22, .19, .16] : circ.paz ? [.46, .39, .34] : [.43, .41, .39], scale: circ.desert ? .8 : 1 }));
+  groundScan(terrain.material, landscapeScan(), size, size, circ.paris ? 7 : circ.hawaii ? 14 : 10);
   terrain.frustumCulled = false; terrain.name = 'terrain'; world.add(terrain);
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(), ps = new THREE.Vector3();
-  if (circ.desert) { buildDesertProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); buildDesertExtras(); }
-  else if (circ.hawaii) { buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size); const hk = makeKit(); buildChevrons(hk); hk.finish(); buildBirds('gull'); }
+  const ground = terrainSampler(pos, size, SEG, cx, cz), lots = hillsideLots(ground);
+  if (circ.desert) { buildDesertProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); buildDesertExtras(lots); }
+  else if (circ.hawaii) { buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size, lots); const hk = makeKit(); buildChevrons(hk); hk.finish(); buildBirds('gull'); }
   else if (circ.paris) { buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps); buildBirds('pigeon'); }
-  else if (circ.paz) { buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, terrainSampler(pos, size, SEG, cx, cz)); const pk = makeKit(); buildChevrons(pk); pk.finish(); buildBirds('condor'); }
+  else if (circ.paz) { buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground, lots); const pk = makeKit(); buildChevrons(pk); pk.finish(); buildBirds('condor'); }
   else {
   // pines
   const NT = 900;
@@ -810,7 +809,7 @@ function buildMountains() {
     rocks.setMatrixAt(k, m4); const g = .3 + srnd() * .15; col.setRGB(g, g * .95, g * .9); rocks.setColorAt(k, col);   // snow-dusted boulders (white cap added below)
   }
   rocks.frustumCulled = false; world.add(rocks);
-  buildAlpsExtras();
+  buildAlpsExtras(lots);
   }
   // yellow curve markers on the tight bends
   const posts = [];
@@ -821,9 +820,10 @@ function buildMountains() {
     posts.forEach(i => { for (const sd of [-1, 1]) { q.setFromAxisAngle(up, Math.atan2(tx[i], tz[i])); m4.compose(ps.set(px[i] + nx[i] * sd * (HALF + 2.2), elev[i] + .9, pz[i] + nz[i] * sd * (HALF + 2.2)), q, sc.set(1, 1, 1)); pmesh.setMatrixAt(k++, m4); } });
     pmesh.frustumCulled = false; world.add(pmesh);
   }
+  lots.finish();
 }
 
-function buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size) {
+function buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size, lots) {
   const col = new THREE.Color();
   // ---- sea: depth-shaded vertex colours (white surf -> turquoise shallows -> deep blue), animated ripples ----
   {
@@ -910,7 +910,7 @@ function buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size) {
   }
   poleU.count = topU.count = nu; poleU.frustumCulled = topU.frustumCulled = false; world.add(poleU, topU);
 
-  buildHawaiiExtras(cx, cz, m4, q, up, sc, ps);
+  buildHawaiiExtras(cx, cz, m4, q, up, sc, ps, lots);
   // ---- hazy islands on the horizon ----
   [[.5, 2700, 190, 420], [2.4, 3000, 150, 360]].forEach(([a, dist, hgt, rad]) => {
     const g = new THREE.ConeGeometry(rad, hgt, 12, 4); g.translate(0, hgt / 2, 0);
@@ -920,7 +920,7 @@ function buildHawaiiProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, size) {
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); m.position.set(cx + Math.cos(a) * dist, -4, cz + Math.sin(a) * dist); m.frustumCulled = false; world.add(m);
   });
 }
-function buildHawaiiExtras(cx, cz, m4, q, up, sc, ps) {
+function buildHawaiiExtras(cx, cz, m4, q, up, sc, ps, lots) {
   const col = new THREE.Color(), rr = () => srnd();
   const inner = new Int8Array(M);
   for (let i = 0; i < M; i++) inner[i] = pointInTrack(px[i] + nx[i] * 30, pz[i] + nz[i] * 30) ? 1 : -1;   // +1: the land side of the road, -1: the sea side
@@ -942,7 +942,9 @@ function buildHawaiiExtras(cx, cz, m4, q, up, sc, ps) {
     for (let i = Math.floor(M * .03); i < M * .22; i += 10) {
       const sd = inner[i], [x, z] = at(i, sd, HALF + 38 + rr() * 8), t = terrainH(x, z), h = 28 + rr() * 54, w = 22 + rr() * 9;
       const hm = hPools[Math.floor(rr() * hPools.length)];
-      put(hm, x, t.y - 1, z, Math.atan2(tx[i], tz[i]), w, h, 16, [1, .98 - rr() * .1, .92 - rr() * .1]);
+      const tint = [1, .98 - rr() * .1, .92 - rr() * .1];
+      if ((i - Math.floor(M * .03)) % 30 === 20) lots.put('hotel', x, z, Math.atan2(tx[i], tz[i]) + sd * Math.PI / 2, 20, 36, 20);
+      else put(hm, x, t.y - 1, z, Math.atan2(tx[i], tz[i]), w, h, 16, tint);
     }
     for (let i = Math.floor(M * .74); i < M * .97; i += 7) {
       const sd = inner[i], [x, z] = at(i, sd, HALF + 24 + rr() * 14), t = terrainH(x, z);
@@ -1858,6 +1860,10 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
       const isCorner = prevGap || curv[i] > 1 / 95;
       prevGap = false;
 
+      if (slot % 13 === 1 && L > 12 && L < 19 && curv[i] < .01) {
+        buildingLot('paris', mx, gy + .38, mz, yaw, L * .99, 21, dd);
+        continue;
+      }
       if (dist === 0) {
         // District 0: Grands Boulevards, Opéra & Pigalle (Grand Magasins, theater marquees, staggered Montmartre townhouses)
         if (rr < .36 && W > 12) {
@@ -2010,6 +2016,7 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
       }
       speck(g, 700, w, h, 160, 220, .2);
     }, true);
+    blendScan(parapetTex, 'sandstone_blocks_05', 1, 1, .6);
     const wallM = new THREE.MeshStandardMaterial({ map: parapetTex, roughness: .85, metalness: .06, side: THREE.DoubleSide });
     const pilasterM = new THREE.MeshStandardMaterial({ color: 0xd4caa9, roughness: .88, metalness: .05 });
 
@@ -2299,6 +2306,7 @@ function buildParisProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps) {
       }
       speck(g, 2200, w, h, 140, 210, .12);
     }, true);
+    blendScan(cobbleTex, 'cobblestone_pavement', 3, 1, .86);
     const cobbleMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: .74, metalness: .08, side: THREE.DoubleSide });
 
     // Granite curb borders along the cobblestone section
@@ -2529,7 +2537,7 @@ function buildYungas(ground) {
   kit.finish();
 }
 
-function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
+function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground, lots) {
   buildYungas(ground);
   const col = new THREE.Color();
   // ---- Andean hillside city (4 NFS-style sectors): El Valle, Yungas, El Alto Cholets, Valle de la Luna ----
@@ -2628,6 +2636,7 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
   const H = {};
   KINDS.forEach(k => {
     const fMat = new THREE.MeshStandardMaterial({ map: facade(k), color: 0xffffff, roughness: .9 });
+    if (k === 'brick') blendScan(fMat.map, 'red_brick', 1, 2, .65);
     const m = new THREE.InstancedMesh(pazBox(), fMat, CAP[k] + 20);
     m.n = 0; m.frustumCulled = false; world.add(m);
     H[k] = { meshes: [m], total: 0 };
@@ -2654,6 +2663,8 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
     const x = cx + (srnd() - .5) * (x1 - x0 + 900), z = cz + (srnd() - .5) * (z1 - z0 + 900), t = terrainH(x, z);
     if (t.d < 15 || t.d > 270 || srnd() > clamp(1.2 - t.d / 230, .2, 1)) continue;
     const ty = ground(x, z), ti = t.i, td = t.d, u = ti / M;
+    // Reserve pavement and market frontage in the two urban sectors.
+    if ((u < .22 || (u >= .44 && u < .68)) && td < 25.5) continue;
     const key = Math.floor(x / 11) * 100003 + Math.floor(z / 11); if (taken.has(key)) continue;
     // Sector-driven architecture density & style
     const r = rnd(), near = td < 60;
@@ -2668,6 +2679,13 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
       kind = near ? (r < .4 ? 'shop' : r < .7 ? 'plaster' : 'brick') : (r < .45 ? 'brick' : r < .75 ? 'adobe' : 'plaster');
     } else { // El Valle / Mercado
       kind = near ? (r < .36 ? 'shop' : r < .6 ? 'plaster' : r < .84 ? 'brick' : 'cholet') : (r < .48 ? 'brick' : r < .76 ? 'plaster' : r < .9 ? 'adobe' : 'cholet');
+    }
+    if (td > 23 && td < 62 && (kind === 'brick' || kind === 'shop') && ti % 6 === 0) {
+      const side = Math.sign((x - px[ti]) * nx[ti] + (z - pz[ti]) * nz[ti]);
+      const yaw = Math.atan2(tx[ti], tz[ti]) + side * Math.PI / 2;
+      lots.put(kind === 'shop' ? 'loja_esquina' : 'casa_terraco', x, z, yaw, 9, kind === 'shop' ? 6 : 10, 9);
+      taken.add(key); nh++;
+      continue;
     }
     const hs = H[kind]; if (hs.total >= CAP[kind]) continue;
     const hm = hs.meshes[0];
@@ -2779,12 +2797,12 @@ function buildPazProps(cx, cz, x0, x1, z0, z1, m4, q, up, sc, ps, ground) {
     const stall = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, .85, 2.2).translate(0, .42, 0), new THREE.MeshStandardMaterial({ color: 0x7b5434, roughness: .95 }), NP);
     let npa = 0;
     for (let k = 0; k < 28 && npa + 3 <= NP; k++) {
-      const i = Math.floor((.02 + rnd() * .17) * M), side = rnd() < .5 ? -1 : 1, off = HALF + 4.4 + rnd() * 2.2;
+      const i = Math.floor((.02 + rnd() * .17) * M), side = rnd() < .5 ? -1 : 1, off = OFFROAD_MAX + 2 + rnd() * .5;
       const ay = Math.atan2(tx[i], tz[i]);
       for (let j = 0; j < 3; j++) {
-        const jx = (j - 1) * 3.1, x = px[i] + nx[i] * side * off + tx[i] * jx, z = pz[i] + nz[i] * side * off + tz[i] * jx, t = terrainH(x, z);
-        if (t.d < HALF + 3.5 || Math.abs(t.y - elev[i]) > 2.4) continue;
-        q.setFromAxisAngle(up, ay); m4.compose(ps.set(x, t.y - .15, z), q, sc.set(1, 1, 1));
+        const s = i + (j - 1) * 3.1 / segLen, f = frameAt(s);
+        const x = f.x + f.nx * side * off, z = f.z + f.nz * side * off;
+        q.setFromAxisAngle(up, ay); m4.compose(ps.set(x, heightAt(s) + .04, z), q, sc.set(1, 1, 1));
         stick.setMatrixAt(npa, m4); canopy.setMatrixAt(npa, m4); stall.setMatrixAt(npa, m4);
         col.set(pick(VIVID)); canopy.setColorAt(npa, col); npa++;
       }
@@ -3128,7 +3146,7 @@ function buildRails(kit, i0, i1, off, drop) {
 }
 
 /* ======================= Serra Alta: village, tunnel, gallery, rock arch, ski lift, turbines, meadows ======================= */
-function buildAlpsExtras() {
+function buildAlpsExtras(lots) {
   const kit = makeKit(), { col, m4, q, up, sc, ps, inst, put, at, rr } = kit;
   const U = u => Math.floor(u * M);
   const gh = (x, z) => terrainH(x, z).y;
@@ -3148,9 +3166,13 @@ function buildAlpsExtras() {
     const spots = [];
     for (let i = U(.04); i < U(.15); i += 6) for (const sd of [-1, 1]) { if (rr() < .25) continue; spots.push([i, sd, HALF + 9 + rr() * 22]); }
     const roofC = [[.55, .16, .1], [.4, .22, .14], [.3, .3, .32], [.5, .2, .12]], snowRoofs = inst(rg, new THREE.MeshStandardMaterial({ color: 0xf4f7ff, roughness: 1, side: THREE.DoubleSide }), 60);
-    spots.forEach(([i, sd, off]) => {
+    spots.forEach(([i, sd, off], lot) => {
       const [x, z] = at(i, sd, off), y = gh(x, z), w = 7 + rr() * 4, d = 6 + rr() * 3, h = 4.5 + rr() * 2, yaw = Math.atan2(tx[i], tz[i]) + (rr() - .5) * .6;
       if (Math.hypot(x - px[i], z - pz[i]) < HALF + 6) return;
+      if (lot % 3 === 0 && off > 21) {
+        lots.put('casa_madeira_sul', x, z, yaw + sd * Math.PI / 2, w, 7.5, d);
+        return;
+      }
       const bm = bodyPools[Math.floor(rr() * bodyPools.length)];
       put(bm, x, y - 2.2, z, yaw, w, h + 2.2, d); const c = roofC[Math.floor(rr() * roofC.length)];
       const rh = 3 + rr() * 1.2; put(roofs, x, y + h, z, yaw, w + 1.6, rh, d + 1.6, c); put(snowRoofs, x, y + h + .22, z, yaw, (w + 1.6) * .9, rh * 1.02, (d + 1.6) * 1.0);
@@ -3320,7 +3342,7 @@ function buildAlpsExtras() {
 }
 
 /* ======================= Vale Vermelho: ghost town, oil field, gas station, rock arch, railroad, windmills ======================= */
-function buildDesertExtras() {
+function buildDesertExtras(lots) {
   const kit = makeKit(), { col, m4, q, up, sc, ps, inst, put, at, rr } = kit;
   const U = u => Math.floor(u * M), gh = (x, z) => terrainH(x, z).y;
   const board = (txt, c1, c2, w, h) => canvasTex(512, Math.round(512 * h / w), (g, W, H) => { g.fillStyle = c2; g.fillRect(0, 0, W, H); g.strokeStyle = c1; g.lineWidth = 10; g.strokeRect(10, 10, W - 20, H - 20); g.font = '400 italic ' + Math.round(H * .46) + 'px "Russo One","Arial Black",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = c1; g.fillText(txt, W / 2, H / 2 + 4); });
@@ -3338,6 +3360,11 @@ function buildDesertExtras() {
       if (rr() < .18) continue;
       const w = 9 + rr() * 6, h = 6 + rr() * 3.5, d = 8 + rr() * 5, off = HALF + 8 + rr() * 3, [x, z] = at(i, sd, off + d / 2), yaw = Math.atan2(tx[i], tz[i]) + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), y = gh(x, z);
       const c = pal[Math.floor(rr() * pal.length)];
+      if (n % 8 === 4) {
+        lots.put('oficina', x, z, yaw, w, 6, d);
+        n++;
+        continue;
+      }
       const bm = bodyPools[n % bodyPools.length];
       put(bm, x, y - 1, z, yaw, w, h + 1, d, c);
       // false front: a taller slab on the road side
