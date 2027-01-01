@@ -38,11 +38,11 @@ const CAR_MODELS = [
   { id: 'suv-luxury', name: 'Street SUV', tag: 'V8 Supercharged', scale: 1.38 }
 ];
 const AI_STYLE = [
-  { paint: 0xe8e8f2, glow: 0x7a7cff, st: { model: 1, h: 1, l: 1, wing: .02 } },
-  { paint: 0xc81e2e, glow: 0xff3b5c, st: { model: 2, h: 1, l: 1, w: 1.02, wing: .06 } },
-  { paint: 0x2b43d9, glow: 0x3d8bff, st: { model: 3, h: 1, l: 1 } },
-  { paint: 0xf2d21c, glow: 0xffe14a, st: { model: 4, h: 1, l: 1, wing: -.04 } },
-  { paint: 0x6d28d9, glow: 0xb36bff, st: { model: 5, h: 1, l: 1, w: 1.02, wing: .08 } }
+  { paint: 0xe8e8f2, glow: 0x7a7cff, top: 61, skill: 0.97, st: { model: 1, h: 1, l: 1, wing: .02 } },
+  { paint: 0xc81e2e, glow: 0xff3b5c, top: 64, skill: 0.94, st: { model: 2, h: 1, l: 1, w: 1.02, wing: .06 } },
+  { paint: 0x2b43d9, glow: 0x3d8bff, top: 60, skill: 1.02, st: { model: 3, h: 1, l: 1 } },
+  { paint: 0xf2d21c, glow: 0xffe14a, top: 63, skill: 0.98, st: { model: 4, h: 1, l: 1, wing: -.04 } },
+  { paint: 0x6d28d9, glow: 0xb36bff, top: 62, skill: 1, st: { model: 5, h: 1, l: 1, w: 1.02, wing: .08 } }
 ];
 
 const GB = [12, 23, 33, 43, 52];

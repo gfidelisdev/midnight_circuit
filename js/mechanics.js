@@ -9,6 +9,7 @@ const finishOrder = [];
 let paintIdx = 0;
 
 function placeOnGrid() {
+  planCircuit();
   const slots = [];
   for (let row = 0; row < 3; row++) for (const lat of [4.3, -4.3]) slots.push({ s: M - 5 - row * 3.4, lat });
   // slot 0..5: front rows first; player takes the last slot
@@ -17,10 +18,15 @@ function placeOnGrid() {
   player.x = f.x + f.nx * p.lat; player.z = f.z + f.nz * p.lat; player.h = Math.atan2(f.tx, f.tz);
   player.vx = player.vz = 0; player.steer = 0; player.idx = sIdx(Math.round(p.s)); player.lap = -1; player.nitro = .6; player.nitroOn = false;
   player.auto = false; player.finished = false; player.contact = 0; player.stuck = 0;
-  camYaw = player.h;
+  player.lat = p.lat; player.frac = p.s - Math.round(p.s);
+  player.y = heightAt(p.s); player.slope = slopeAt(p.s);
+  player.speed = player.vF = player.vL = player.curb = player.offRoadT = player.yawRate = 0;
+  player.nitroLock = false; player.hand = false;
+  camYaw = player.h; boostCam = shake = 0; gearNow = 1;
   ais.forEach((a, i) => {
-    const sl = slots[i]; a.s = sl.s; a.lat = sl.lat; a.latT = sl.lat; a.lap = -1; a.v = 0; a.bump = 0; a.finished = false; a.laneT = 2 + Math.random() * 3;
-    a.top = 50 + i * 0.9 + Math.random() * 3;
+    const sl = slots[i]; a.s = sl.s; a.lat = sl.lat; a.latT = sl.lat; a.lap = -1; a.v = 0; a.bump = 0; a.finished = false; a.passT = a.latRate = a.prevV = 0;
+    a.top = AI_STYLE[i].top; a.skill = AI_STYLE[i].skill;
+    updateAIVisual(a);
   });
   lapTimes.length = 0; finishOrder.length = 0; raceT = 0; lapStart = 0;
 }
@@ -33,36 +39,111 @@ function updateAIVisual(a) {
 function aiProgress(a) { return a.lap * M + a.s; }
 function playerProgress() { return player.lap * M + player.idx + player.frac; }
 
+// Average heading change over ~20 m to avoid reacting to individual spline knots.
+// A positive turn points towards the track's positive normal.
+const raceLine = new Float32Array(M), cornerSpeed = new Float32Array(M);
+function planCircuit() {
+  const span = Math.max(1, Math.round(10 / segLen));
+  for (let i = 0; i < M; i++) {
+    const l = sIdx(i - span), r = sIdx(i + span);
+    const turn = Math.asin(clamp(nx[l] * tx[r] + nz[l] * tz[r], -1, 1)) / (2 * span * segLen);
+    raceLine[i] = clamp(turn * 200, -4.6, 4.6);
+    cornerSpeed[i] = Math.sqrt((isCobbleZone(i) ? 15 : 17) / Math.max(.003, Math.abs(turn)));
+  }
+  // Back-propagate braking distances, including turns just after the finish.
+  for (let k = 2 * M - 1; k >= 0; k--) {
+    const i = k % M;
+    cornerSpeed[i] = Math.min(cornerSpeed[i], Math.sqrt(cornerSpeed[(i + 1) % M] ** 2 + 2 * 15 * segLen));
+  }
+}
+
+const CRUISE_MAX = 66;
+function driveForce(v, top) {
+  // Arcade acceleration with less torque available near maximum speed.
+  return 11.8 - 9.3 * clamp(v / top, 0, 1) ** 1.65;
+}
+function resistance(v) { return .65 + .00043 * v * v; }
+
+// Physical proximity wraps at the start line, even for lapped traffic.
+function trafficGap(a, b) {
+  const ds = (b === player ? b.idx + b.frac : b.s) - a.s;
+  return (ds > M / 2 ? ds - M : ds < -M / 2 ? ds + M : ds) * segLen;
+}
+function roadSpeed(b) {
+  return b === player ? b.vx * tx[b.idx] + b.vz * tz[b.idx] : b.v;
+}
+
+// Check the corridor swept by a lane change, including faster cars behind.
+function clearPath(a, dest) {
+  const left = Math.min(a.lat, dest) - 3, right = Math.max(a.lat, dest) + 3;
+  for (let j = 0; j <= ais.length; j++) {
+    const b = ais[j] || player;
+    if (a === b || b.lat <= left || b.lat >= right) continue;
+    if ((dest - a.lat) * (a.lat - b.lat) > 0) continue;
+    const gap = trafficGap(a, b);
+    const closing = a.v - roadSpeed(b);
+    // Do not merge into a slower lane inside the stopping distance.
+    if (gap > 0 && closing > 0 && gap < 8 + closing * closing / 36) return false;
+    const future = gap - closing * .65;
+    if (Math.min(gap, future) < 6 && Math.max(gap, future) > -6) return false;
+  }
+  return true;
+}
+
 function updateAI(a, dt) {
-  const racing = state === 'race' || state === 'finished';
-  if (!racing) { a.v = 0; a.latRate = 0; return; }
-  // corner speed with braking distance
-  let lim = 999; const i0 = Math.floor(a.s);
-  for (let k = 0; k < 26; k += 2) {
-    const c = curv[sIdx(i0 + k)]; if (c < 1e-5) continue;
-    lim = Math.min(lim, Math.sqrt(16.5 / c + 60 * k * segLen));
+  if (state !== 'race' && state !== 'finished') { a.v = a.latRate = 0; return; }
+  const i = Math.floor(a.s), next = sIdx(i + 1), t = a.s - i;
+  const gap = (playerProgress() - aiProgress(a)) * segLen;
+  const pace = a.top + clamp(gap / 100, -2.5, 2.5);
+  const limit = lerp(cornerSpeed[i], cornerSpeed[next], t) * a.skill;
+  let target = Math.min(a.finished ? 28 : pace, limit);
+  const preview = sIdx(i + Math.round((22 + a.v * .85) / segLen));
+  const apex = sIdx(i + Math.round(a.v * .25 / segLen));
+  // Set up wide on entry, clip the apex and unwind on exit.
+  const line = clamp(raceLine[apex] * 1.25 - raceLine[preview] * .8, -5, 5);
+  let lead = null, distance = 120;
+  for (let j = 0; j <= ais.length; j++) {
+    const b = ais[j] || player;
+    if (a === b || Math.abs(b.lat - a.lat) >= 3) continue;
+    const d = trafficGap(a, b);
+    if (d > 0 && d < distance) { distance = d; lead = b; }
   }
-  let target = Math.min(a.top, lim);
-  const gap = (playerProgress() - aiProgress(a)) * segLen;   // >0: player is ahead
-  if (!a.finished) { if (gap > 160) target *= 1.07; else if (gap < -160) target *= .92; }
-  // traffic ahead
-  const others = ais.concat([player]);
-  for (const b of others) {
-    if (b === a) continue;
-    const bp = b === player ? playerProgress() : aiProgress(b), d = (bp - aiProgress(a)) * segLen;
-    const bl = b === player ? player.lat || 0 : b.lat;
-    if (d > 0 && d < 18 && Math.abs(bl - a.lat) < 2.8) target = Math.min(target, (b === player ? Math.max(player.speed, 10) : b.v) * .98);
+  a.passT = Math.max(0, a.passT - dt);
+  if (lead && roadSpeed(lead) < 5 && Math.abs(a.latT - lead.lat) < 3) a.passT = 0;
+  if (!a.passT) {
+    a.latT = line;
+    if (lead && distance < 16 + a.v * .95 && target > roadSpeed(lead) + .6) {
+      const preferred = line > lead.lat ? 1 : -1;
+      for (let n = 0; n < 2; n++) {
+        const side = n ? -preferred : preferred;
+        const dest = lead.lat + side * 4.1;
+        if (Math.abs(dest) <= 6.6 && clearPath(a, dest)) {
+          a.latT = dest;
+          a.passT = 1.65;
+          break;
+        }
+      }
+    }
   }
-  if (a.finished) target = Math.min(target, 28);
+  if (lead) {
+    // Match the leader if blocked. Leave room to brake behind a stopped car.
+    const v = Math.max(0, roadSpeed(lead));
+    const margin = v < 5 ? 13 : 7;
+    const safe = Math.sqrt(v * v + 2 * 16 * Math.max(0, distance - margin));
+    // Keep room to steer around stationary traffic instead of stopping nose to tail.
+    const creep = a.passT && distance > 5 ? Math.min(4, distance - 5) : 0;
+    target = Math.min(target, Math.max(safe, creep));
+  }
   if (a.bump > 0) { a.bump -= dt; target *= .8; }
-  if (a.v < target) a.v = Math.min(target, a.v + 22 * dt); else a.v = Math.max(target, a.v - 34 * dt);
+  const accel = driveForce(a.v, a.top) * a.skill - resistance(a.v) - slope[i] * 8;
+  a.v = Math.max(0, a.v + clamp(target - a.v, -(lead ? 24 : 19) * dt, Math.max(.5, accel) * dt));
+  const desired = clamp((a.latT - a.lat) * 2.4, -5.5, 5.5) * clamp(a.v / 8, 0, 1);
+  a.latRate += (desired - a.latRate) * (1 - Math.exp(-8 * dt));
+  const dest = a.lat + a.latRate * dt;
+  if (clearPath(a, dest)) a.lat = clamp(dest, -6.6, 6.6);
+  else a.latRate = 0;
   a.s += a.v * dt / segLen;
   if (a.s >= M) { a.s -= M; a.lap++; if (a.lap >= LAPS && !a.finished) { a.finished = true; finishOrder.push(a); } }
-  a.laneT -= dt;
-  if (a.laneT <= 0) { a.laneT = 2.5 + Math.random() * 4; a.latT = [-5.5, -2.8, 0, 2.8, 5.5][Math.floor(Math.random() * 5)]; }
-  const rate = clamp((a.latT - a.lat) * 1.2, -3.5, 3.5);
-  a.latRate = rate; a.lat += rate * dt;
-  if (typeof isBridgeWall === 'function' && isBridgeWall(a.s)) a.lat = clamp(a.lat, -(HALF - 1.6), HALF - 1.6);
 }
 
 /* ---------- input ---------- */
@@ -97,54 +178,66 @@ function autopilot() {
 }
 function resetToTrack() {
   const i = nearestFull(player.x, player.z), f = frameAt(i);
+  player.lat = player.frac = player.yawRate = player.offRoadT = player.speed = player.vF = player.vL = 0;
+  player.slope = slope[i]; camYaw = Math.atan2(f.tx, f.tz);
   player.x = f.x; player.z = f.z; player.h = Math.atan2(f.tx, f.tz); player.vx = player.vz = 0; player.idx = i; player.steer = 0; player.stuck = 0;
 }
 
 /* ---------- player physics ---------- */
-function updatePlayer(dt) {
+function updatePlayer(dt, emitDust = true) {
   const racing = state === 'race', inp = player.auto ? autopilot() : (racing ? readInput() : { thr: false, brk: false, steer: 0, hand: false, nitro: false });
   if (state === 'countdown') inp.brk = true;
   let fx = Math.sin(player.h), fz = Math.cos(player.h);
   let vF = player.vx * fx + player.vz * fz;
-  const nitroOn = inp.nitro && player.nitro > .02 && vF > 5 && racing && !player.auto;
+  const moving = state !== 'countdown' && state !== 'menu';
+  const nitroOn = inp.nitro && inp.thr && !inp.brk && !inp.hand && player.nitro > 0 &&
+    !player.nitroLock && vF > 5 && racing && !player.auto;
   player.nitroOn = nitroOn;
-  if (nitroOn) player.nitro = Math.max(0, player.nitro - dt * .28);
-  const maxV = 62 * (nitroOn ? 1.22 : 1);
-  let acc = 0;
-  if (inp.thr && state !== 'countdown') { acc = 40 * (1 - clamp(vF / maxV, 0, 1.05)); if (vF < 8) acc += 10; if (nitroOn) acc += 26; }
-  else if (!inp.brk) acc -= Math.min(Math.abs(vF) / dt, 4) * Math.sign(vF);
-  if (inp.brk && state !== 'countdown') { acc -= vF > 1 ? 60 : 14; if (vF > 0 && vF + acc * dt < 0) acc = -vF / dt; }
-  acc -= Math.min(Math.abs(vF) / dt, 1.5 + .0004 * vF * vF) * Math.sign(vF);
-  if (vF < -12 && acc < 0) acc = 0;
-  acc -= player.slope * 7;
-  if (state === 'countdown' || state === 'menu') { player.vx = player.vz = 0; acc = 0; vF = 0; }
-  // world velocity along the OLD heading, then rotate heading, then split in the new frame
-  player.vx += fx * acc * dt; player.vz += fz * acc * dt;
-  const sp0 = Math.hypot(player.vx, player.vz);
-  const dir = vF >= -0.5 ? 1 : -1;
-  player.steer += (inp.steer - player.steer) * Math.min(1, dt * (inp.steer === 0 ? 10 : 7));
-  let yaw = player.steer * 2.4 * clamp(sp0 / 7, 0, 1) / (1 + sp0 / 42);
-  // tyre grip limits how fast the car can rotate at speed: go in too hot and it pushes wide
-  const yawMax = (inp.hand ? 28 : 20) / Math.max(sp0, 9), excess = Math.max(0, Math.abs(yaw) - yawMax);
-  yaw = clamp(yaw, -yawMax, yawMax);
-  player.h += yaw * dir * dt;
+  if (nitroOn) {
+    player.nitro = Math.max(0, player.nitro - dt * .28);
+    if (!player.nitro) player.nitroLock = true;
+  } else if (!inp.nitro || player.nitro >= .15) player.nitroLock = false;
+
+  const speed = Math.hypot(player.vx, player.vz);
+  const dirt = !isBridgeWall(player.idx) && Math.abs(player.lat) > CURB_MAX;
+  const surface = dirt ? .63 : isCobbleZone(player.idx) ? .89 : 1;
+  const braking = inp.brk && vF > 0;
+  const throttle = inp.thr && !inp.brk && !inp.hand;
+  const steerRate = inp.steer === 0 || player.steer * inp.steer < 0 ? 12 : 8;
+  player.steer += (inp.steer - player.steer) * (1 - Math.exp(-dt * steerRate));
+  const load = Math.abs(player.steer) * clamp(speed / 38, 0, 1);
+  // Share tyre capacity between braking/acceleration and turning.
+  let acc = -player.slope * 8;
+  if (braking) acc -= 23 * surface * (1 - .25 * load);
+  else if (inp.brk) acc -= 7 * surface;
+  else if (throttle) acc += (driveForce(vF, CRUISE_MAX) + (nitroOn ? 13 : 0)) * surface * (1 - .22 * load);
+  const drag = resistance(vF) + (inp.hand ? 8 : !throttle && !inp.brk ? 1.7 : 0);
+  let forward = vF + acc * dt;
+  forward -= Math.sign(forward) * Math.min(Math.abs(forward), drag * dt);
+  if (braking) forward = Math.max(0, forward);
+  if (!moving) { player.vx = player.vz = forward = acc = vF = 0; }
+  forward = clamp(forward, -12, 82);
+  if (!nitroOn && forward > CRUISE_MAX) forward -= (forward - CRUISE_MAX) * (1 - Math.exp(-1.35 * dt));
+  acc = (forward - vF) / dt;
+  player.vx += fx * (forward - vF); player.vz += fz * (forward - vF);
+  const yawMax = (inp.hand ? 30 : braking ? 17 : 22) * surface / Math.max(speed, 10);
+  const yaw = Math.min(2.25 / (1 + speed / 40), yawMax) * player.steer * clamp(forward / 6, -1, 1);
+  player.yawRate += (yaw - player.yawRate) * (1 - Math.exp(-dt * (inp.hand ? 8 : 14)));
+  player.h += player.yawRate * dt;
   fx = Math.sin(player.h); fz = Math.cos(player.h);
-  const lx = Math.cos(player.h), lz = -Math.sin(player.h);
+  const lx = fz, lz = -fx;
   vF = player.vx * fx + player.vz * fz;
   let vL = player.vx * lx + player.vz * lz;
-  let grip = 9 - 4.5 * Math.abs(player.steer) * clamp(sp0 / 45, 0, 1);
-  if (inp.hand) { grip = 1.5; vF -= Math.sign(vF) * Math.min(Math.abs(vF), 9 * dt); }
-  const keep = Math.exp(-grip * dt), removed = vL * (1 - keep);
-  vL *= keep; vF += Math.abs(removed) * .05 * (vF >= 0 ? 1 : -1);
-  vF *= 1 - Math.min(.6, Math.abs(yaw) * .22 + excess * .6) * dt;   // cornering scrubs speed
-  if (vF > maxV) vF -= (vF - maxV) * Math.min(1, dt * 2);
+  const grip = surface * (inp.hand ? 1.8 : 11 - 4 * load);
+  vL *= Math.exp(-grip * dt);
+  vF *= Math.exp(-Math.abs(player.yawRate) * (.045 + .006 * Math.abs(vL)) * dt);
   player.vx = fx * vF + lx * vL; player.vz = fz * vF + lz * vL;
   player.x += player.vx * dt; player.z += player.vz * dt;
-  player.vF = vF; player.vL = vL; player.speed = Math.abs(vF); player.thr = inp.thr ? 1 : 0; player.brake = inp.brk && vF > 1;
+  player.vF = vF; player.vL = vL; player.speed = Math.abs(vF); player.hand = inp.hand; player.thr = throttle ? 1 : 0; player.brake = inp.brk && vF > 1;
 
   // drift charges nitro
   const slip = Math.abs(vL);
-  if (slip > 4 && player.speed > 20 && racing) player.nitro = Math.min(1, player.nitro + dt * (.12 + slip * .012));
+  if (slip > 4 && player.speed > 20 && racing && !nitroOn && !dirt) player.nitro = Math.min(1, player.nitro + dt * (.12 + slip * .012));
   else if (racing && !nitroOn) player.nitro = Math.min(1, player.nitro + dt * .015);
 
   // 3-Zone Progressive Off-Road Containment System (no visible guardrails blocking sightlines)
@@ -172,7 +265,7 @@ function updatePlayer(dt) {
     player.vx *= 1 - .14 * zf * dt; player.vz *= 1 - .14 * zf * dt;
   } else {
     // Zone 2: Off-Road Verge / Run-Off (10.2m .. 14.8m) — progressive drag, reduced traction, steering recovery pull
-    const offDepth = clamp((absLat - CURB_MAX) / (wallLat - CURB_MAX), 0, 1);
+    const offDepth = onBridge ? 0 : clamp((absLat - CURB_MAX) / (wallLat - CURB_MAX), 0, 1);
     player.curb = .75 + .25 * offDepth;
     if (racing) player.offRoadT += dt * (.75 + offDepth * .85);
     const drag = (.85 + 2.15 * offDepth) * dt;
@@ -193,7 +286,7 @@ function updatePlayer(dt) {
     if (player.speed > 6) {
       shake = Math.max(shake, (.12 + .18 * offDepth) * clamp(player.speed / 40, .25, 1));
       const pCol = circ.night ? [.3, .85, 1] : (circ.desert || circ.paz) ? [.78, .58, .36] : [.38, .56, .28];
-      if (Math.random() < .65) {
+      if (emitDust && Math.random() < .65) {
         emit(player.x + nx[i] * side * .8, player.y + .22, player.z + nz[i] * side * .8,
           (Math.random() - .5) * 4 - nx[i] * side * 1.5, 1.2 + Math.random() * 2.4, (Math.random() - .5) * 4,
           .45 + Math.random() * .25, .42, pCol[0], pCol[1], pCol[2], 1.6);
@@ -221,7 +314,7 @@ function updatePlayer(dt) {
       }
       if (onBridge) {
         player.h += wrapAng(th - player.h) * Math.min(1, 6 * dt);
-        if (player.speed > 5 && Math.random() < .7) {
+        if (emitDust && player.speed > 5 && Math.random() < .7) {
           emit(player.x + nx[i] * side * .8, player.y + .4, player.z + nz[i] * side * .8,
             (Math.random() - .5) * 5 - nx[i] * side * 2, 1.2 + Math.random() * 2.5, (Math.random() - .5) * 5,
             .35, .25, 1, .85, .3, 2.2);
@@ -242,14 +335,39 @@ function updatePlayer(dt) {
   }
   // rivals
   for (const a of ais) {
-    const ddx = player.x - a.x, ddz = player.z - a.z, d = Math.hypot(ddx, ddz);
-    if (d < 2.7 && d > .001 && state !== 'menu') {
-      const nxn = ddx / d, nzn = ddz / d, push = 2.7 - d;
+    const dx = player.x - a.x, dz = player.z - a.z;
+    if (dx * dx + dz * dz > 25 || state === 'menu') continue;
+    // An elongated contact patch catches the bumpers without widening the doors.
+    const ax = Math.sin(a.h), az = Math.cos(a.h);
+    const along = dx * ax + dz * az, across = dx * az - dz * ax;
+    const length = 4.4, width = 2.25;
+    const distance = Math.hypot(along / length, across / width);
+    if (distance < 1 && distance > .001) {
+      const u = along / (length * length), v = across / (width * width);
+      const norm = Math.hypot(u, v);
+      const nxn = (ax * u + az * v) / norm, nzn = (az * u - ax * v) / norm;
+      const push = (1 - distance) * distance / norm;
       player.x += nxn * push * .6; player.z += nzn * push * .6;
-      const rel = player.vx * -nxn + player.vz * -nzn;
-      if (rel > 1) { player.vx += nxn * rel * 1.1; player.vz += nzn * rel * 1.1; player.vx *= .96; player.vz *= .96; shake = Math.min(1, shake + .25); sfxHit(.3); a.bump = .8; for (let k = 0; k < 4; k++) emit(player.x - nxn * 1.2, player.y + .6, player.z - nzn * 1.2, (Math.random() - .5) * 8, 2 + Math.random() * 3, (Math.random() - .5) * 8, .4, .16, 1, .8, .3, 0); }
+      // Resolve only closing velocity. A tap at racing speed should not stop both cars.
+      const rel = (a.v * ax - player.vx) * nxn + (a.v * az - player.vz) * nzn;
+      if (rel > 0) {
+        const impulse = rel * .58;
+        player.vx += nxn * impulse; player.vz += nzn * impulse;
+        a.v = clamp(a.v - impulse * (ax * nxn + az * nzn), 0, 82);
+      }
+      if (rel > 2 && player.contact <= 0) {
+        const impact = Math.min(1, rel / 22);
+        shake = Math.min(1, shake + impact * .7); sfxHit(impact);
+        player.contact = .18; a.bump = impact * .5;
+        for (let k = 0; k < 4; k++) emit(player.x - nxn * 1.2, player.y + .6, player.z - nzn * 1.2, (Math.random() - .5) * 8, 2 + Math.random() * 3, (Math.random() - .5) * 8, .4, .16, 1, .8, .3, 0);
+      }
     }
   }
+  // Include tyre drag and impacts in speedometer, audio and chase camera.
+  fx = Math.sin(player.h); fz = Math.cos(player.h);
+  player.vF = player.vx * fx + player.vz * fz;
+  player.vL = player.vx * fz - player.vz * fx;
+  player.speed = Math.hypot(player.vx, player.vz);
   // lap tracking
   if (prevIdx > M * .75 && i < M * .25) {
     player.lap++;
@@ -264,8 +382,13 @@ function updatePlayer(dt) {
   if (racing && player.speed < 3 && inp.thr) player.stuck += dt; else player.stuck = 0;
   if (player.stuck > 2.5) { toast('Preso? Aperte R para voltar à pista'); player.stuck = -6; }
 
-  // visuals
-  const car = player.car;
+  player.acc = acc;
+}
+
+function updatePlayerVisual(dt) {
+  const { car, acc, vF, vL, nitroOn } = player;
+  const fx = Math.sin(player.h), fz = Math.cos(player.h), lx = fz, lz = -fx;
+  const slip = Math.abs(vL);
   car.group.position.set(player.x, player.y, player.z); car.group.rotation.y = player.h; car.group.rotation.x = -Math.atan(player.slope);
   const sf = clamp(player.speed / 55, 0, 1);
   car.body.rotation.z = player.steer * sf * .06 + clamp(vL * .004, -.08, .08);
@@ -277,13 +400,12 @@ function updatePlayer(dt) {
   car.glowMat.opacity = (.85 + Math.sin(performance.now() * .006) * .1) * glowK;
   // smoke & flames
   const rear = [-.95, .95];
-  if ((slip > 3.5 || inp.hand) && player.speed > 10) {
+  if ((slip > 3.5 || player.hand) && player.speed > 10) {
     for (const s of rear) { const wx = player.x + lx * s - fx * 1.38, wz = player.z + lz * s - fz * 1.38; const c = PAINTS[paintIdx].glow; emit(wx, player.y + .25, wz, (Math.random() - .5) * 1.5, .6 + Math.random(), (Math.random() - .5) * 1.5, .9, .7, ((c >> 16) & 255) / 255 * .3 + .1, ((c >> 8) & 255) / 255 * .3 + .1, (c & 255) / 255 * .3 + .12, 3.2); }
   }
   if (nitroOn) {
     for (const s of [-.5, .5]) emit(player.x + lx * s - fx * 2.3, player.y + .5, player.z + lz * s - fz * 2.3, -fx * 12 + (Math.random() - .5) * 2, (Math.random() - .5), -fz * 12 + (Math.random() - .5) * 2, .3, .6, .2, .5, 1, .8);
   }
-  return slip;
 }
 
 function finishRace() {
@@ -307,7 +429,7 @@ let gearNow = 1;
 function gearInfo(v) {
   while (gearNow < 6 && v > GB[gearNow - 1]) gearNow++;
   while (gearNow > 1 && v < GB[gearNow - 2] - 4) gearNow--;   // hysteresis: no flicker between gears
-  const lo = gearNow > 1 ? GB[gearNow - 2] : 0, hi = gearNow < 6 ? GB[gearNow - 1] : 62;
+  const lo = gearNow > 1 ? GB[gearNow - 2] : 0, hi = gearNow < 6 ? GB[gearNow - 1] : CRUISE_MAX;
   return { g: gearNow, rpm: clamp(lerp(.3, 1, (v - lo) / (hi - lo)), .2, 1) };
 }
 const map = $('map'), mctx = map.getContext('2d'); let mapBase = null, mb = null;
@@ -348,10 +470,10 @@ function updateHUD(dt) {
 }
 
 /* ======================= camera ======================= */
-let orbit = 0, fov = 66;
+let orbit = 0, fov = 66, boostCam = 0;
 let camOv = null;
-function updateCamera(dt, slip) { updateCameraBase(dt, slip); if (camOv) camOv(camera); }
-function updateCameraBase(dt, slip) {
+function updateCamera(dt) { updateCameraBase(dt); if (camOv) camOv(camera); }
+function updateCameraBase(dt) {
   if (state === 'menu') {
     orbit += dt * .22;
     const r = 8.5, c = player.car.group.position;
@@ -360,15 +482,23 @@ function updateCameraBase(dt, slip) {
     if (fov !== 56) { fov = 56; camera.fov = fov; camera.updateProjectionMatrix(); }
     return;
   }
-  camYaw += wrapAng(player.h - camYaw) * (1 - Math.exp(-5 * dt));
-  const sf = clamp(player.speed / 60, 0, 1.2), nb = player.nitroOn ? 1 : 0;
-  const dist = 7 + sf * 1.6 + nb * 1.4, hgt = 2.5 - sf * .35;
+  const sf = clamp(player.speed / CRUISE_MAX, 0, 1.2);
+  boostCam += ((player.nitroOn ? 1 : 0) - boostCam) * (1 - Math.exp(-6 * dt));
+  // Follow the direction of travel during slides without flipping in reverse.
+  const drift = clamp(Math.atan2(player.vL, Math.max(player.vF, 10)), -.48, .48);
+  camYaw += wrapAng(player.h + drift * .55 - camYaw) * (1 - Math.exp(-7 * dt));
+  const dist = 7 + sf * .75 + boostCam * .65, hgt = 2.65 - sf * .52;
   const sx = Math.sin(camYaw), sz = Math.cos(camYaw);
-  const shk = shake * .35 + sf * sf * .05;
-  camera.position.set(player.x - sx * dist + (Math.random() - .5) * shk, player.y + hgt + (Math.random() - .5) * shk, player.z - sz * dist + (Math.random() - .5) * shk);
-  camera.lookAt(player.x + sx * 6, player.y + 1.3 + player.slope * 5, player.z + sz * 6);
-  const tf = 64 + sf * 18 + nb * 14;
-  fov += (tf - fov) * (1 - Math.exp(-4 * dt)); camera.fov = fov; camera.updateProjectionMatrix();
+  const shk = shake * .35 + sf * sf * .025;
+  const lead = 6 + sf * 7;
+  const bank = clamp(player.yawRate * sf * .045, -.025, .025);
+  camera.position.set(player.x - sx * dist + (Math.random() - .5) * shk,
+    player.y + hgt - player.slope * dist + (Math.random() - .5) * shk,
+    player.z - sz * dist + (Math.random() - .5) * shk);
+  camera.lookAt(player.x + sx * lead, player.y + 1.2 + player.slope * lead, player.z + sz * lead);
+  camera.rotateZ(bank);
+  const tf = 62 + sf * 21 + boostCam * 8;
+  fov += (tf - fov) * (1 - Math.exp(-5 * dt)); camera.fov = fov; camera.updateProjectionMatrix();
   shake = Math.max(0, shake - dt * 2.2);
 }
 

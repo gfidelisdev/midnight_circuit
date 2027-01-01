@@ -45,7 +45,7 @@ The `js/` package implements the entire client-side runtime for **Midnight Circu
 
 ### `particles.js`
 - `[particles.js:PN]` (`500`), `[particles.js:pPos]`, `[particles.js:pCol]`, `[particles.js:pSize]`, `[particles.js:pVel]`, `[particles.js:pBase]`, `[particles.js:pLife]`, `[particles.js:pMax]`, `[particles.js:pGrow]`, `[particles.js:pS0]`, `[particles.js:pHead]`, `[particles.js:pGeo]`, `[particles.js:pMesh]` — ring-buffer particle pool and additive `THREE.Points` mesh.
-- `[particles.js:SL]` (`230`), `[particles.js:slData]`, `[particles.js:slGeo]`, `[particles.js:slPos]`, `[particles.js:slMat]`, `[particles.js:slMesh]` — camera-space speed-line `THREE.LineSegments` pool.
+- `[particles.js:SL]` (`48`), `[particles.js:slData]`, `[particles.js:slGeo]`, `[particles.js:slPos]`, `[particles.js:slMat]`, `[particles.js:slMesh]` — camera-space speed-line `THREE.LineSegments` pool.
 - `[particles.js:initParticles]`, `[particles.js:emit]`, `[particles.js:updateParticles]`, `[particles.js:resetLine]`, `[particles.js:updateSpeedLines]` — scene attachment, emission, and per-frame updates.
 
 ### `tracks.js`
@@ -74,7 +74,7 @@ The `js/` package implements the entire client-side runtime for **Midnight Circu
 ### `mechanics.js`
 - `[mechanics.js:state]`, `[mechanics.js:raceT]`, `[mechanics.js:lapStart]`, `[mechanics.js:countT]`, `[mechanics.js:goT]`, `[mechanics.js:shake]`, `[mechanics.js:camYaw]`, `[mechanics.js:bannerT]`, `[mechanics.js:prePause]`, `[mechanics.js:paintIdx]` — race state machine (`'menu' | 'countdown' | 'race' | 'paused' | 'finished'`) and timers.
 - `[mechanics.js:player]`, `[mechanics.js:ais]`, `[mechanics.js:lapTimes]`, `[mechanics.js:finishOrder]` — player, 5 AI rivals, and race timing/ranking state.
-- `[mechanics.js:placeOnGrid]`, `[mechanics.js:updateAIVisual]`, `[mechanics.js:aiProgress]`, `[mechanics.js:playerProgress]`, `[mechanics.js:updateAI]` — grid setup and AI spline/rubber-band controller.
+- `[mechanics.js:placeOnGrid]`, `[mechanics.js:updateAIVisual]`, `[mechanics.js:aiProgress]`, `[mechanics.js:playerProgress]`, `[mechanics.js:updateAI]` — grid setup, braking profiles, passing and traffic control. `planCircuit` prepares the racing line and corner speeds at grid setup.
 - `[mechanics.js:keys]`, `[mechanics.js:touch]`, `[mechanics.js:isTouch]`, `[mechanics.js:readInput]`, `[mechanics.js:autopilot]`, `[mechanics.js:resetToTrack]`, `[mechanics.js:updatePlayer]`, `[mechanics.js:finishRace]` — input handling, player vehicle dynamics, off-road containment, collisions, and lap/finish logic.
 - `[mechanics.js:tach]`, `[mechanics.js:tachEls]`, `[mechanics.js:toastT]`, `[mechanics.js:toast]`, `[mechanics.js:banner]`, `[mechanics.js:gearNow]`, `[mechanics.js:gearInfo]`, `[mechanics.js:map]`, `[mechanics.js:mctx]`, `[mechanics.js:mapBase]`, `[mechanics.js:mb]`, `[mechanics.js:buildMap]`, `[mechanics.js:mp]`, `[mechanics.js:drawMap]`, `[mechanics.js:hudT]`, `[mechanics.js:lastSpd]`, `[mechanics.js:lastPos]`, `[mechanics.js:lastRpm]`, `[mechanics.js:updateHUD]` — HUD, tachometer, minimap, banners, and toasts.
 - `[mechanics.js:orbit]`, `[mechanics.js:fov]`, `[mechanics.js:camOv]`, `[mechanics.js:updateCamera]`, `[mechanics.js:updateCameraBase]` — menu orbit and chase camera controllers.

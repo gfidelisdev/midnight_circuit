@@ -44,7 +44,7 @@ function updateParticles(dt) {
 }
 
 /* speed lines (camera space) */
-const SL = 230, slData = [];
+const SL = 48, slData = [];
 const slGeo = new THREE.BufferGeometry();
 const slPos = new Float32Array(SL * 6);
 slGeo.setAttribute('position', new THREE.BufferAttribute(slPos, 3));
@@ -52,22 +52,34 @@ const slMat = new THREE.LineBasicMaterial({ color: 0xa8ecff, transparent: true, 
 const slMesh = new THREE.LineSegments(slGeo, slMat);
 slMesh.frustumCulled = false;
 
-function resetLine(l, far) {
-  let x, y;
-  do { x = (Math.random() - .5) * 26; y = (Math.random() - .5) * 14; } while (Math.abs(x) < 3 && Math.abs(y) < 2.2);
-  l.x = x; l.y = y; l.z = far ? -(8 + Math.random() * 80) : -90;
+// Project short streaks into the periphery at any camera FOV/aspect ratio.
+// Keep the vanishing point, braking cues and car unobscured.
+function resetLine(l, initial) {
+  const angle = Math.random() * Math.PI * 2;
+  l.x = Math.cos(angle); l.y = Math.sin(angle);
+  const edge = Math.max(Math.abs(l.x), Math.abs(l.y));
+  l.x /= edge; l.y /= edge;
+  l.t = initial ? Math.random() : 0;
+  l.rate = .7 + Math.random() * .6;
 }
 for (let i = 0; i < SL; i++) { const l = {}; resetLine(l, true); slData.push(l); }
 
 function updateSpeedLines(dt) {
-  const v = player.speed, op = clamp((v - 16) / 34, 0, 1) * .7 + (player.nitroOn ? .3 : 0);
-  slMat.opacity += (op - slMat.opacity) * Math.min(1, dt * 6);
-  const len = 1.5 + v * .09;
+  const v = player.speed, intensity = sstep(28, 70, v);
+  const op = intensity * .22 + (player.nitroOn ? .18 : 0);
+  slMat.opacity += (op - slMat.opacity) * (1 - Math.exp(-7 * dt));
+  slMesh.visible = slMat.opacity > .002;
+  if (!slMesh.visible) return;
+  const halfY = Math.tan(camera.fov * Math.PI / 360), halfX = halfY * camera.aspect;
   for (let i = 0; i < SL; i++) {
-    const l = slData[i]; l.z += v * dt * 1.7;
-    if (l.z > -2) resetLine(l, false);
-    slPos[i * 6] = l.x; slPos[i * 6 + 1] = l.y; slPos[i * 6 + 2] = l.z;
-    slPos[i * 6 + 3] = l.x; slPos[i * 6 + 4] = l.y; slPos[i * 6 + 5] = l.z - len;
+    const l = slData[i];
+    l.t += v * dt * l.rate * .032;
+    if (l.t >= 1) resetLine(l, false);
+    const tail = .54 + .5 * l.t * l.t;
+    const tip = tail + l.t * (.035 + intensity * .095);
+    const x = l.x * halfX, y = l.y * halfY;
+    slPos[i * 6] = x * tip; slPos[i * 6 + 1] = y * tip; slPos[i * 6 + 2] = -1;
+    slPos[i * 6 + 3] = x * tail; slPos[i * 6 + 4] = y * tail; slPos[i * 6 + 5] = -1;
   }
   slGeo.attributes.position.needsUpdate = true;
 }
