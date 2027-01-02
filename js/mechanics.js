@@ -152,10 +152,11 @@ let isTouch = false;
 addEventListener('keydown', e => {
   const ed = $('editorDialog');
   if (ed && ed.open) return;
+  if (e.target.type === 'range' && (e.code.startsWith('Arrow') || e.code === 'Space')) return;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.code === 'KeyR' && state === 'race') resetToTrack();
-  if (e.code === 'KeyM') { muted = !muted; if (musicGain) musicGain.gain.value = muted ? 0 : .17; toast(muted ? 'Música desligada' : 'Música ligada'); }
+  if (e.code === 'KeyM' && !e.repeat) toggleMusic();
   if (e.code === 'KeyB') toggleBloom();
   if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) togglePause();
   if ((e.code === 'Enter') && state === 'menu' && !$('start').disabled) startRace();
@@ -426,8 +427,9 @@ let gearNow = 1;
 function gearInfo(v) {
   while (gearNow < 6 && v > GB[gearNow - 1]) gearNow++;
   while (gearNow > 1 && v < GB[gearNow - 2] - 4) gearNow--;   // hysteresis: no flicker between gears
-  const lo = gearNow > 1 ? GB[gearNow - 2] : 0, hi = gearNow < 6 ? GB[gearNow - 1] : CRUISE_MAX;
-  return { g: gearNow, rpm: clamp(lerp(.3, 1, (v - lo) / (hi - lo)), .2, 1) };
+  // Wheel speed and gear ratio determine RPM. Higher gears sit closer together.
+  const redline = GB[gearNow - 1] || CRUISE_MAX;
+  return { g: gearNow, rpm: clamp(v / redline, .15, 1.08) };
 }
 const map = $('map'), mctx = map.getContext('2d'); let mapBase = null, mb = null;
 function buildMap() {
@@ -453,7 +455,7 @@ function updateHUD(dt) {
   if (kmh !== lastSpd) { $('spd').textContent = kmh; lastSpd = kmh; }
   const gi = gearInfo(player.speed);
   $('gear').textContent = player.vF < -1 ? 'R' : gi.g;
-  const lit = Math.round(gi.rpm * 24);
+  const lit = Math.min(24, Math.round(gi.rpm * 24));
   if (lit !== lastRpm) { tachEls.forEach((e, i) => { e.className = i < lit ? 'on' + (i > 19 ? ' red' : i > 15 ? ' hot' : '') : ''; }); lastRpm = lit; }
   $('nfill').style.width = (player.nitro * 100).toFixed(0) + '%';
   $('nbar').classList.toggle('on', player.nitroOn);

@@ -168,6 +168,7 @@ function selectCircuit(id, force) {
   }, 40);
 }
 
+setupMix();
 $('start').addEventListener('click', startRace);
 $('again').addEventListener('click', startRace);
 

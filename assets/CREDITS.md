@@ -39,3 +39,9 @@ Os [materiais da Poly Haven](https://polyhaven.com/license) foram adaptados a pa
 | `rocky_terrain_02.webp` | [Rocky Terrain 02](https://polyhaven.com/a/rocky_terrain_02) | Amal Kumar | Encostas e acostamentos de La Hoyada |
 | `sand_01.webp` | [Sand 01](https://polyhaven.com/a/sand_01) | Rob Tuytel | Solo e acostamentos do Vale Vermelho |
 | `aerial_grass_rock.webp` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) | Rob Tuytel | Relevo e acostamentos da Serra Alta e do Havaí |
+
+## Áudio dos motores
+
+Os cinco loops WAV em `assets/audio/powertrain/` foram produzidos para Midnight Circuit com OpenAI Sound. São efeitos gerados e editados para o jogo. As três fontes simulam um V8 em marcha lenta, um V8 sob carga e um motor de competição em alta rotação. A edição inclui filtragem, compensação da variação de rotação, ajuste de nível e emendas por correlação e transição gradual. Os modelos compartilham essas amostras e têm perfis próprios de frequência, admissão, escape e turbo.
+
+As amostras OGG já incorporadas em `js/assets.js` continuam fornecendo derrapagens, impactos e o som de reserva dos motores.
