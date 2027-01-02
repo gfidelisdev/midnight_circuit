@@ -67,6 +67,14 @@ b { font-weight: 700; }
 #toast.show { opacity: 1; }
 
 /* ---------- menu & results ---------- */
+#menu { align-items: safe flex-end; touch-action: pan-y; }
+#menu .card { min-width: 0; }
+#scenarios { display: flex; gap: 6px; }
+#scenarios button { flex: 1; min-width: 0; padding: 9px 4px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); font-size: 14px; cursor: pointer; }
+#scenarios button[aria-pressed="true"] { color: var(--cy); border-color: var(--cy); background: #073044da; }
+#scenarios button:focus-visible { outline: 2px solid white; }
+
+
 .screen { position: fixed; inset: 0; display: flex; align-items: flex-end; padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(100deg, rgba(5,3,14,.88) 0%, rgba(5,3,14,.55) 42%, rgba(5,3,14,0) 75%); overflow-y: auto; }
 .card { width: min(480px, 100%); display: grid; gap: 18px; padding-top: 24px; }
 .kicker { font-size: 14px; letter-spacing: .32em; color: var(--cy); text-transform: uppercase; }
@@ -103,6 +111,49 @@ h1 em { font-style: inherit; color: var(--mg); display: block; }
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .stats div { padding: 8px 12px; background: rgba(255,255,255,.05); border-left: 3px solid var(--cy); color: var(--dim); font-size: 13px; letter-spacing: .16em; }
 .stats b { display: block; font: 400 24px var(--display); color: var(--ink); letter-spacing: .02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* Leave a clear view of the circuit and keep the start action within reach. */
+#menu .models { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#menu .row { align-items: center; }
+#menu #openEditor { font-size: 15px; padding: 14px 15px; }
+#menu .card { padding-top: 14px; gap: 12px; }
+#menu h1 { font-size: clamp(42px, 7.5vh, 72px); }
+#menu .circ b { font-size: 16px; }
+#menu .veh b { font-size: 14px; }
+#menu .circ, #menu .veh { padding: 8px; }
+#menu .sub { font-size: 16px; }
+@media (max-height: 860px), (max-width: 560px) {
+  #menu .card { gap: 9px; }
+  #menu .sub { display: none; }
+  #menu .go { font-size: 21px; padding: 13px 23px; }
+  #menu .keys { font-size: 13px; gap: 3px 9px; }
+  #menu .circ span, #menu .veh span { font-size: 11px; letter-spacing: .02em; }
+  #menu .circ { gap: 2px; }
+}
+@media (max-width: 560px), (max-height: 600px) {
+  #menu { background: linear-gradient(0deg, #08051afa, #08051a91 55%, transparent 89%); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  #menu .card { gap: 8px; }
+  #menu h1 { font-size: clamp(24px, 6.9vw, 34px); white-space: nowrap; }
+  #menu h1 em { display: inline; margin-left: .22em; }
+  #menu .kicker, #menu .circ span, #menu .veh span, #menu .keys, #menu .swatches span { display: none; }
+  #menu .models, #menu .circuits { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  #menu .circ b, #menu .veh b { font-size: clamp(11px, 3.15vw, 13px); letter-spacing: 0; }
+  #menu .circ, #menu .veh { padding: 5px 6px; min-height: 40px; align-items: center; background: #0d0c20d9; }
+  #menu [aria-checked="true"] { background: #213347; }
+  #menu .swatches { gap: 6px; }
+  #menu .sw { width: min(12vw, 42px); }
+  #menu .row { flex-wrap: nowrap; gap: 8px; }
+  #menu #openEditor { font-size: 12px; padding-inline: 10px; }
+  #menu .go { font-size: 16px; padding-inline: 16px; }
+  #scenarios button { font-size: 12px; min-height: 40px; }
+}
+@media (min-width: 630px) and (max-height: 600px) {
+  #menu .card { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(740px, 100%); gap: 8px 16px; }
+  #menu h1 { grid-column: 1 / -1; font-size: 27px; }
+  #menu .models { grid-column: 2; grid-row: 2; }
+  #menu .row { grid-column: 1 / -1; }
+  #menu .swatches { justify-content: center; }
+}
 
 /* ---------- touch ---------- */
 #pauseBtn { top: calc(22px + clamp(110px, 16vw, 190px) + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); pointer-events: auto; cursor: pointer; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); font: 400 13px var(--display); letter-spacing: .12em; color: var(--ink); }
@@ -167,6 +218,7 @@ a.go { text-decoration: none; display: inline-flex; align-items: center; }
     <h1>Midnight<em>Circuit</em></h1>
     <p class="sub">Escolha o circuito, derrape nas curvas para carregar o nitro e abra vantagem sobre os rivais.</p>
     <div class="circuits" role="radiogroup" aria-label="Circuito" id="circuits"></div>
+    <div id="scenarios" role="group" aria-label="Cenário do circuito"></div>
     <div class="models" role="radiogroup" aria-label="Modelo do carro" id="models"></div>
     <div class="swatches" role="radiogroup" aria-label="Cor do carro" id="swatches"><span>PINTURA</span></div>
     <div class="row">

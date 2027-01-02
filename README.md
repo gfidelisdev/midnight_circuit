@@ -6,6 +6,21 @@
 
 Runtime code is organized as classic browser `<script>` tags loaded sequentially by [index.html](./index.html) into shared global scope, with binary vehicle/building/audio assets embedded in `js/assets.js` (sourced from CC0 assets cataloged under `assets/`).
 
+## Choosing a scene
+
+Select a circuit, then choose **Clássico** or one of its two visual variants. The menu remembers the choice per circuit until the page reloads. The editor always opens the classic layout. Share a variant with `?circuit=paris&scene=2` or `?circuit=paz&scene=1`. Omitting `scene` selects the original scenery.
+
+| Circuit | scene=1 | scene=2 |
+| --- | --- | --- |
+| La Hoyada | Feira andina | Névoa nos Andes |
+| Paris | Primavera | Outono |
+| Neon Downtown | Lua azul | Festival |
+| Serra Alta | Bosque dourado | Nevasca |
+| Vale Vermelho | Sol a pino | Crepúsculo |
+| Havaí | Regata | Pôr do sol |
+
+The skyline, light, fog, buildings and local decorations vary. Course geometry, grip, lap times and AI use the same circuit definition. Prop layouts are deterministic within each variant. The runtime loads local models and maps from `assets/circuit/` and engine samples from `assets/audio/powertrain/`. Pause to adjust engine, rival, effects and music levels. These settings are saved in the browser.
+
 ## Local Interface & Invariants
 
 - **Entry point (`[index.html]`)**:
@@ -16,7 +31,7 @@ Runtime code is organized as classic browser `<script>` tags loaded sequentially
 ## Subdirectories & System Boundaries
 
 - `js`: [js/README.md](./js/README.md) — Core game engine: shared constants/math/PRNG, embedded base64 CC0 asset decoders, Web Audio synth and procedural music sequencer, particle/speed-line pools, spline track geometry and queries, per-circuit scenery builders, vehicle assembly, race physics/AI/HUD/camera/input, and the WebGL/post-processing main loop.
-- `assets`: [assets/CREDITS.md](./assets/CREDITS.md) — Source CC0 binary assets (`audio/*.ogg`, `buildings/*.glb`, `buildings/*.png`, `vehicles/*.glb`, `vehicles/*.png`) and attribution credits (no executable source code; runtime uses the pre-bundled base64 data in `js/assets.js`).
+- `assets`: [assets/CREDITS.md](./assets/CREDITS.md) — Sources and credits for embedded and locally served assets.
 
 ## Global Invariants
 
@@ -36,7 +51,7 @@ Runtime code is organized as classic browser `<script>` tags loaded sequentially
 
 ## System Verification
 
-- Run: `<test-command>` (no automated test suite manifest found; serve or open [index.html](./index.html) in a WebGL-capable browser).
+Use `node server.js` and open the local URL in a WebGL-capable browser. Check local assets and audio with `node tests/circuit-art.cjs` and `node tests/audio.cjs`. With Three.js r128 available, run `node tests/scenery-variants.cjs /path/to/three.min.js` to compare track samples and surface zones across all 18 combinations. Run `node tests/vehicles.cjs /path/to/three.min.js` to check the six cars.
 
 ## Race simulation checks
 

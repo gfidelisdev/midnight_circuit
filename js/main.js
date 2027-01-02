@@ -119,8 +119,9 @@ function toggleBloom() { if (!composer) return; useBloom = !useBloom; toast(useB
 
 function clearWorld() {
   world.traverse(o => {
+    if (o.isInstancedMesh) o.dispose();
     if (o.geometry) o.geometry.dispose();
-    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { ['map', 'emissiveMap', 'roughnessMap'].forEach(k => { if (m[k] && m[k] !== glowTex) m[k].dispose(); }); m.dispose(); });
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { ['map', 'emissiveMap', 'roughnessMap', 'bumpMap'].forEach(k => { if (m[k] && m[k] !== glowTex) m[k].dispose(); }); m.dispose(); });
   });
   scene.remove(world); world = new THREE.Group(); scene.add(world);
 }
@@ -139,28 +140,60 @@ function applyLighting() {
     hemi.color.setHex(0xb4d4ff); hemi.groundColor.setHex(0x6b6045); hemi.intensity = .7;
     dirL.color.setHex(0xfff1d6); dirL.intensity = 1.25; dirL.position.set(SUN[0] * 800, SUN[1] * 800, SUN[2] * 800);
   }
+  const sky = circ.variant;
+  if (sky) {
+    const overcast = sky.cloudy;
+    scene.fog = new THREE.FogExp2(sky.horizon, sky.haze);
+    hemi.color.setHex(sky.zenith).lerp(new THREE.Color(sky.horizon), n ? .18 : .48);
+    hemi.intensity = n ? 1.18 : overcast ? .82 : .68;
+    dirL.color.setHex(sky.light);
+    dirL.intensity = n ? .7 : overcast ? .48 : 1.15;
+  }
   if (bloom) { bloom.strength = n ? .75 : d ? .4 : .22; bloom.threshold = n ? .62 : d ? .8 : .95; bloom.radius = n ? .6 : .45; }
   if (finalPass) { const g = circ.grade; finalPass.uniforms.exposure.value = g.exp; finalPass.uniforms.gam.value = g.gam; finalPass.uniforms.sat.value = g.sat; finalPass.uniforms.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); finalPass.uniforms.vig.value = g.vig; }
   glowK = n ? 1 : d ? .55 : .22;
   setCarLighting(n, d);
-  sunVec.set(...(circ.sun || SUN)).normalize(); dirL.castShadow = !n && useShadows;
+  sunVec.set(...(sky?.sun || circ.sun || SUN)).normalize(); dirL.castShadow = !n && useShadows;
   if (player.car) { player.car.light.intensity = n ? 1.6 : d ? .6 : .15; player.car.spot.visible = n || d; player.car.spot.intensity = n ? 2.2 : 1.1; }
   ais.forEach(a => { a.car.glowMat.opacity = .95 * glowK; });
 }
+// Choices persist per track for this session. The editor always uses the classic scene.
+const selectedScenes = new Map();
+function showSceneChoices(def, selected) {
+  const options = sceneOptions(def), wrap = $('scenarios');
+  wrap.hidden = !options.length;
+  wrap.replaceChildren();
+  ['Clássico', ...options.map(o => o.title)].forEach((title, i) => {
+    const button = document.createElement('button');
+    button.textContent = title;
+    button.setAttribute('aria-pressed', String(i === selected));
+    button.addEventListener('click', () => {
+      if ($('start').disabled || i === selected) return;
+      selectedScenes.set(def.id, i);
+      selectCircuit(def.id, true);
+    });
+    wrap.appendChild(button);
+  });
+}
 function buildWorld(id) {
-  circ = CIRCUITS[id]; seed = 20261020; worldAnim = [];
+  const def = CIRCUITS[id], choice = selectedScenes.get(id) || 0;
+  circ = choice ? { ...def, variant: sceneOptions(def)[choice - 1], sceneIndex: choice } : def;
+  seed = 20261020; worldAnim = [];
   setMusic(circ.theme || id);
   buildTrackData(circ); clearWorld(); makeEnv(); applyLighting(); buildSky(); buildRoad();
+  // Change scenery distribution only after generating track geometry and paint.
+  if (choice) seed = choice === 1 ? 271828 : 314159;
   if (circ.night) { buildLamps(); buildCity(); } else buildMountains();   // mountains also builds the desert
   if (typeof spawnCustomObjects === 'function') spawnCustomObjects(circ);
   world.traverse(o => { if (o.isInstancedMesh && o.count === 0) o.visible = false; if (o.name === 'road' || o.name === 'terrain' || o.isInstancedMesh) o.receiveShadow = true; if (o.isInstancedMesh) o.castShadow = true; });
   buildMap(); placeOnGrid();
+  showSceneChoices(def, choice);
   document.querySelectorAll('.circ').forEach(b => b.setAttribute('aria-checked', String(b.dataset.id === id)));
   const edLink = $('openEditor');
   if (edLink) edLink.href = 'editor.html?circuit=' + encodeURIComponent(id);
 }
 function selectCircuit(id, force) {
-  if ((!force && circ.id === id) || state !== 'menu') return;
+  if ((!force && circ.id === id) || state !== 'menu' || $('start').disabled) return;
   const b = $('start'); b.disabled = true; b.textContent = 'Carregando…';
   setTimeout(() => {
     try { buildWorld(id); } catch (e) { console.error(e); fatal('Erro ao montar o circuito: ' + e.message); }
@@ -195,6 +228,7 @@ $('toMenu').addEventListener('click', toMenu);
     const b = document.createElement('button'); b.className = 'veh';
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(i === 0));
     const t1 = document.createElement('b'), t2 = document.createElement('span');
+    b.title = m.tag;
     t1.textContent = m.name; t2.textContent = m.tag;
     b.appendChild(t1); b.appendChild(t2);
     b.addEventListener('click', () => setPlayerModel(i));
@@ -211,6 +245,7 @@ function refreshCircuitButtons() {
   Object.values(CIRCUITS).forEach(c => {
     const b = document.createElement('button'); b.className = 'circ'; b.dataset.id = c.id; b.style.setProperty('--c', c.chip);
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(c.id === activeId));
+    b.title = c.tag;
     const t1 = document.createElement('b'), t2 = document.createElement('span'); t1.textContent = c.name; t2.textContent = c.tag; b.appendChild(t1); b.appendChild(t2);
     b.addEventListener('click', () => selectCircuit(c.id));
     wrap.appendChild(b);
@@ -226,7 +261,10 @@ function init() {
     player.car = buildCar(PAINTS[0].paint, PAINTS[0].glow, true);
     AI_STYLE.forEach(s => { const a = { car: buildCar(s.paint, s.glow, false, s.st), glow: s.glow, s: 0, lat: 0, latT: 0, lap: -1, v: 0, top: 50, bump: 0, passT: 0, prevV: 0, x: 0, z: 0, h: 0 }; ais.push(a); });
     const qCirc = new URLSearchParams(location.search).get('circuit');
-    buildWorld(qCirc && CIRCUITS[qCirc] ? qCirc : 'city');
+    const id = qCirc && Object.prototype.hasOwnProperty.call(CIRCUITS, qCirc) ? qCirc : 'city';
+    const variant = Number(new URLSearchParams(location.search).get('scene'));
+    if (sceneOptions(CIRCUITS[id])[variant - 1]) selectedScenes.set(id, variant);
+    buildWorld(id);
     resize(); addEventListener('resize', resize);
     const b = $('start'); b.disabled = false; b.textContent = 'Largar';
     requestAnimationFrame(frame);
