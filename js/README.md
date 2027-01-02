@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `js/` package implements the entire client-side runtime for **Midnight Circuit**, a Three.js r128 3D arcade street-racing game. All nine files are loaded as classic browser scripts in a fixed global scope by [index.html](../index.html) (no ES module bundler), sharing top-level `const`/`let`/`function` declarations in strict load order:
+The `js/` package implements the entire client-side runtime for **Midnight Circuit**, a Three.js r128 3D arcade street-racing game. The scripts are loaded as classic browser scripts in a fixed global scope by [index.html](../index.html) (no ES module bundler), sharing top-level `const`/`let`/`function` declarations in strict load order:
 
 1. `constants.js` — math utilities, deterministic PRNG, track/race constants, car/paint presets, and shared texture/shader helpers.
 2. `assets.js` — embedded base64 CC0 audio, vehicle mesh, and building mesh bundle with decoders.
@@ -37,10 +37,11 @@ The `js/` package implements the entire client-side runtime for **Midnight Circu
 - `[assets.js:_bldGeoCache]`, `[assets.js:assetBldGeo]` — geometry cache and cloning accessor for `ASSETS.buildings[key]` (scale `16000`, unit box fallback).
 
 ### `audio.js`
-- `[audio.js:AC]`, `[audio.js:master]`, `[audio.js:eng]`, `[audio.js:nit]`, `[audio.js:squeal]`, `[audio.js:rumble]`, `[audio.js:noiseBuf]`, `[audio.js:musicGain]`, `[audio.js:mRev]`, `[audio.js:mDly]` — global Web Audio context, buses, synth/noise loops, and effects nodes.
-- `[audio.js:muted]`, `[audio.js:mStep]`, `[audio.js:mNext]`, `[audio.js:smp]`, `[audio.js:lastGearAudio]`, `[audio.js:shiftDip]`, `[audio.js:curTrack]`, `[audio.js:TRACKS]` — audio state, decoded sample slots, and 6 per-circuit procedural music definitions (`city`, `alps`, `desert`, `paz`, `paris`, `hawaii`).
-- `[audio.js:initAudio]`, `[audio.js:musicInit]`, `[audio.js:setMusic]`, `[audio.js:musicTick]`, `[audio.js:audioUpdate]` — audio bootstrap, circuit soundtrack switcher, 0.2s lookahead sequencer tick, and per-frame engine/skid/nitro/rumble updater.
-- `[audio.js:makeDriveCurve]`, `[audio.js:mtof]`, `[audio.js:degNote]`, `[audio.js:mOut]`, `[audio.js:V]`, `[audio.js:Nz]`, `[audio.js:kick]`, `[audio.js:tom]`, `[audio.js:snare]`, `[audio.js:clap]`, `[audio.js:hat]`, `[audio.js:rim]`, `[audio.js:shaker]`, `[audio.js:crash]`, `[audio.js:pluck]`, `[audio.js:strum]` — synthesis primitives and percussion/melodic voices.
+- `setupMix` restores four audio levels from local storage. The pause panel controls the player engine, rivals, effects and music. M toggles music at the previously selected level.
+- `initAudio` creates the Web Audio graph on the first start, with one shared compressor. `loadEngineLayer` loads local WAVs from `assets/audio/powertrain/` with embedded engine samples as fallback.
+- `audioUpdate` mixes RPM and throttle layers, tyres, wind, road and nitro once per frame. `updateRivalAudio` applies camera-relative stereo, distance filtering and Doppler to five independent playheads.
+- `musicInit`, `setMusic` and `musicTick` handle the per-circuit procedural soundtrack.
+- `[audio.js:mtof]`, `[audio.js:degNote]`, `[audio.js:mOut]`, `[audio.js:V]`, `[audio.js:Nz]`, `[audio.js:kick]`, `[audio.js:tom]`, `[audio.js:snare]`, `[audio.js:clap]`, `[audio.js:hat]`, `[audio.js:rim]`, `[audio.js:shaker]`, `[audio.js:crash]`, `[audio.js:pluck]`, `[audio.js:strum]` — synthesis primitives and percussion/melodic voices.
 - `[audio.js:sfxHit]`, `[audio.js:sfxShift]`, `[audio.js:beep]` — collision, gear-shift, and countdown/UI sound effects.
 
 ### `particles.js`
@@ -115,7 +116,7 @@ The `js/` package implements the entire client-side runtime for **Midnight Circu
   - `[mechanics.js:keydown]` registers `keydown`, `keyup`, and `blur` listeners; `[mechanics.js:tach]` appends 24 `<i>` nodes to `#tach`; `[mechanics.js:setupTouch]` binds touch/pointer listeners and adds `body.touch` on coarse-pointer devices.
   - `[main.js:renderer]` creates `THREE.WebGLRenderer` on `#gl` and populates `scene`; IIFEs populate `#swatches`, `#models`, `#circuits` and attach click handlers; `[main.js:window.__mc]` attaches global debug API and schedules `init()` after `document.fonts.ready` or a 1500ms timeout.
 - **Scene & GPU memory mutations**: `[tracks.js:buildRoad]`, `[tracks.js:buildLamps]`, and all `scenery.js` builders add meshes, instanced meshes, lights, and sprites to `world`, push per-frame callbacks onto `worldAnim`, assign `scene.environment` via `THREE.PMREMGenerator`, and allocate offscreen `<canvas>` textures. `[main.js:clearWorld]` disposes geometries, materials, and non-shared textures when switching circuits.
-- **Web Audio & timers**: `[audio.js:initAudio]` opens an `AudioContext` connected to `AC.destination`, starts continuous oscillators/noise sources, asynchronously decodes 5 embedded audio assets into `smp`, and starts an uncanceled `setInterval(musicTick, 30)`. `[mechanics.js:finishRace]` schedules a 1400ms `setTimeout` for `#result`; `[main.js:selectCircuit]` schedules a 40ms `setTimeout` for `buildWorld`.
+- **Web Audio & timers**: `[audio.js:initAudio]` opens an `AudioContext` connected to `AC.destination`, loads five WAV loops and embedded effects, creates shared mixer buses and stereo rival voices, and starts an uncanceled `setInterval(musicTick, 30)`. `[mechanics.js:finishRace]` schedules a 1400ms `setTimeout` for `#result`; `[main.js:selectCircuit]` schedules a 40ms `setTimeout` for `buildWorld`.
 - **DOM & canvas updates**: `[mechanics.js:updateHUD]`, `[mechanics.js:startRace]`, `[mechanics.js:togglePause]`, `[mechanics.js:toMenu]`, `[vehicles.js:setPlayerStyle]`, `[vehicles.js:setPlayerModel]`, and `[main.js:buildWorld]` mutate HUD/overlay text, `hidden` flags, `aria-checked` attributes, and `#map` 2D canvas pixels.
 - **Global PRNG progression**: `[constants.js:srnd]` mutates global `seed` across road, terrain, texture, and scenery builders.
 

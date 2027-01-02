@@ -22,6 +22,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.glb': 'model/gltf-binary',

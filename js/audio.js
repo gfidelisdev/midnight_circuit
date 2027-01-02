@@ -1,62 +1,133 @@
 'use strict';
 
-/* ======================= audio ======================= */
-let AC = null, master, eng, nit, squeal, rumble, noiseBuf, musicGain, muted = false, mStep = 0, mNext = 0;
-let smp = { eng: null, acc: null, mot: null, skid: null, impactBuf: null }, lastGearAudio = 1, shiftDip = 0;
+/* ======================= race audio ======================= */
+let AC = null, master, noiseBuf, musicGain, muted = false, mStep = 0, mNext = 0;
+let engineBus, road, wind, nit, squeal, rumble, skid, impactBuf, lastGearAudio = 1;
+const engines = {}, rivalVoices = [];
+const levels = { engine: 84, rivals: 78, effects: 80, music: 55 };
+const buses = {};
+let previousMusic = levels.music;
+const mixKey = 'midnight.circuit.mix.v1';
 
-function makeDriveCurve(amount) {
-  const n = 256, c = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = i * 2 / (n - 1) - 1; c[i] = Math.tanh(x * amount); }
-  return c;
+function updateMix(key, value) {
+  levels[key] = value;
+  const slider = $('mix-' + key);
+  slider.value = value;
+  slider.nextElementSibling.value = value + '%';
+  if (key === 'music') {
+    muted = !value;
+    if (value) previousMusic = value;
+  }
+  if (buses[key]) buses[key].gain.setTargetAtTime(value / 100, AC.currentTime, .02);
+}
+
+function saveMix() {
+  try { localStorage.setItem(mixKey, JSON.stringify({ ...levels, previousMusic })); } catch {}
+}
+
+function setupMix() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(mixKey)); } catch {}
+  const valid = v => Number.isInteger(v) && v >= 0 && v <= 100;
+  if (saved && valid(saved.previousMusic) && saved.previousMusic) previousMusic = saved.previousMusic;
+  for (const key of Object.keys(levels)) {
+    const slider = $('mix-' + key);
+    updateMix(key, saved && valid(saved[key]) ? saved[key] : levels[key]);
+    slider.addEventListener('input', () => {
+      updateMix(key, slider.valueAsNumber);
+      saveMix();
+    });
+  }
+}
+
+function toggleMusic() {
+  updateMix('music', muted ? previousMusic : 0);
+  saveMix();
+  toast(muted ? 'Música desligada' : 'Música ligada');
+}
+
+// Peak firing frequency, exhaust mix, induction mix, filter ceiling and turbo vent.
+// Same order as CAR_MODELS. These settings never feed back into acceleration.
+const engineProfiles = [
+  { peak: 390, body: .55, intake: .28, cutoff: 3900, turbo: .24 }, // GT Tuner
+  { peak: 455, body: .30, intake: .41, cutoff: 4600, turbo: .12 }, // Cyber Hyper
+  { peak: 530, body: .18, intake: .78, cutoff: 6400, turbo: 0 },   // Formula GT
+  { peak: 310, body: .37, intake: .20, cutoff: 4300, turbo: .32 }, // Turbo Hatch
+  { peak: 360, body: .91, intake: .09, cutoff: 3200, turbo: 0 },   // Interceptor
+  { peak: 323, body: .80, intake: .12, cutoff: 2400, turbo: 0 }    // Street SUV
+];
+
+function audioLoop(buffer, type, hz, destination, pan = false) {
+  const source = AC.createBufferSource(), filter = AC.createBiquadFilter(), gain = AC.createGain();
+  source.buffer = buffer; source.loop = true;
+  filter.type = type; filter.frequency.value = hz; filter.Q.value = .7;
+  gain.gain.value = 0;
+  const panner = pan && AC.createStereoPanner ? AC.createStereoPanner() : null;
+  source.connect(filter); filter.connect(gain);
+  if (panner) { gain.connect(panner); panner.connect(destination); }
+  else gain.connect(destination);
+  source.start(0, Math.random() * buffer.duration);
+  return { level: gain.gain, rate: source.playbackRate, hz: filter.frequency, pan: panner && panner.pan };
+}
+
+function modulate(loop, volume, rate, hz, t, response = .05) {
+  if (!loop) return;
+  loop.level.setTargetAtTime(volume, t, response);
+  loop.rate.setTargetAtTime(rate, t, .032);
+  loop.hz.setTargetAtTime(hz, t, .055);
+}
+
+async function loadEngineLayer(name) {
+  let buffer;
+  try {
+    const response = await fetch('assets/audio/powertrain/' + name + '.wav');
+    if (!response.ok) throw Error(response.status);
+    buffer = await AC.decodeAudioData(await response.arrayBuffer());
+  } catch (err) {
+    // The embedded samples also allow local previews without a web server.
+    const key = name === 'idle' ? 'engine' : name === 'low' ? 'motor' : 'accelerate';
+    if (name === 'load' || name === 'intake') return;
+    decodeAudioAsset(AC, key, start);
+    return;
+  }
+  start(buffer);
+
+  function start(buf) {
+    engines[name] = audioLoop(buf, 'lowpass', 2000, engineBus);
+    if (name === 'exhaust') {
+      for (let i = 0; i < AI_STYLE.length; i++) {
+        rivalVoices.push(audioLoop(buf, 'lowpass', 1600, buses.rivals, true));
+      }
+    }
+  }
 }
 
 function initAudio() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-  master = AC.createGain(); master.gain.value = .82; master.connect(AC.destination);
-
-  // Warm multi-harmonic sub-layer + waveshaper saturation (blends under real engine sample loops)
-  const o1 = AC.createOscillator(); o1.type = 'sawtooth';
-  const o2 = AC.createOscillator(); o2.type = 'triangle';
-  const o3 = AC.createOscillator(); o3.type = 'sawtooth';
-  const shaper = AC.createWaveShaper(); shaper.curve = makeDriveCurve(2.4);
-  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 1.4;
-  const bodyEq = AC.createBiquadFilter(); bodyEq.type = 'peaking'; bodyEq.frequency.value = 140; bodyEq.Q.value = 1.2; bodyEq.gain.value = 6;
-  const g = AC.createGain(); g.gain.value = 0;
-  const gSub = AC.createGain(); gSub.gain.value = .65;
-  o1.connect(shaper); o3.connect(shaper); o2.connect(gSub); gSub.connect(shaper);
-  shaper.connect(lp); lp.connect(bodyEq); bodyEq.connect(g); g.connect(master);
-  o1.start(); o2.start(); o3.start();
-  eng = { o1, o2, o3, lp, g };
+  master = AC.createGain(); master.gain.value = .86;
+  const limiter = AC.createDynamicsCompressor();
+  limiter.threshold.value = -6; limiter.knee.value = 5; limiter.ratio.value = 10;
+  limiter.attack.value = .003; limiter.release.value = .14;
+  master.connect(limiter); limiter.connect(AC.destination);
+  for (const key of Object.keys(levels)) {
+    const bus = buses[key] = AC.createGain();
+    bus.gain.value = levels[key] / 100;
+    bus.connect(master);
+  }
+  engineBus = AC.createGain(); engineBus.connect(buses.engine);
+  for (const name of ['idle', 'low', 'load', 'exhaust', 'intake']) loadEngineLayer(name);
 
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
-  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const loopNoise = (type, f, q) => {
-    const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-    const bp = AC.createBiquadFilter(); bp.type = type; bp.frequency.value = f; bp.Q.value = q;
-    const gg = AC.createGain(); gg.gain.value = 0; s.connect(bp); bp.connect(gg); gg.connect(master); s.start(); return { g: gg, f: bp };
-  };
-  nit = loopNoise('bandpass', 1350, .8);
-  squeal = loopNoise('bandpass', 2400, 6.5);
-  rumble = loopNoise('lowpass', 120, 2.2);
-
-  // Decode and start real CC0 recorded vehicle audio loops (engine idle/low, accelerate high-rev, mechanical motor, tire skid, crash impact)
-  if (typeof decodeAudioAsset === 'function') {
-    const startLoop = (assetKey, slotKey, filterType, freq, qVal) => {
-      decodeAudioAsset(AC, assetKey, buf => {
-        const s = AC.createBufferSource(); s.buffer = buf; s.loop = true;
-        const f = AC.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = qVal;
-        const g = AC.createGain(); g.gain.value = 0;
-        s.connect(f); f.connect(g); g.connect(master); s.start(0);
-        smp[slotKey] = { s, f, g };
-      });
-    };
-    startLoop('engine', 'eng', 'lowpass', 1800, .7);
-    startLoop('accelerate', 'acc', 'lowpass', 3200, .9);
-    startLoop('motor', 'mot', 'bandpass', 650, .6);
-    startLoop('skid', 'skid', 'bandpass', 2100, .8);
-    decodeAudioAsset(AC, 'impact', buf => { smp.impactBuf = buf; });
-  }
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  road = audioLoop(noiseBuf, 'bandpass', 400, buses.effects);
+  wind = audioLoop(noiseBuf, 'lowpass', 700, buses.effects);
+  nit = audioLoop(noiseBuf, 'bandpass', 1350, buses.effects);
+  squeal = audioLoop(noiseBuf, 'bandpass', 2200, buses.effects);
+  rumble = audioLoop(noiseBuf, 'lowpass', 140, buses.effects);
+  decodeAudioAsset(AC, 'skid', buf => { skid = audioLoop(buf, 'bandpass', 2100, buses.effects); });
+  decodeAudioAsset(AC, 'impact', buf => { impactBuf = buf; });
 
   musicInit(); if (!curTrack) curTrack = TRACKS.city; setMusic(circ.id);
   mNext = AC.currentTime + .1; setInterval(musicTick, 30);
@@ -66,9 +137,9 @@ const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
 const degNote = (sc, root, d) => { const L = sc.length, o = Math.floor(d / L); return root + sc[((d % L) + L) % L] + 12 * o; };
 let mRev = null, mDly = null, curTrack = null;
 function musicInit() {
-  musicGain = AC.createGain(); musicGain.gain.value = muted ? 0 : .17;
+  musicGain = AC.createGain(); musicGain.gain.value = .21;
   const comp = AC.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3.5; comp.attack.value = .008; comp.release.value = .2;
-  musicGain.connect(comp); comp.connect(AC.destination);
+  musicGain.connect(comp); comp.connect(buses.music);
   const len = Math.floor(AC.sampleRate * 1.9), ir = AC.createBuffer(2, len, AC.sampleRate);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8); }
   mRev = AC.createConvolver(); mRev.buffer = ir; const rg = AC.createGain(); rg.gain.value = .55; mRev.connect(rg); rg.connect(musicGain);
@@ -252,78 +323,106 @@ function musicTick() {
 function sfxHit(strength) {
   if (!AC) return;
   const t = AC.currentTime, v = clamp(strength, .12, .9);
-  if (smp.impactBuf) {
+  if (impactBuf) {
     const sb = AC.createBufferSource(), sg = AC.createGain();
-    sb.buffer = smp.impactBuf; sb.playbackRate.value = .85 + Math.random() * .3;
+    sb.buffer = impactBuf; sb.playbackRate.value = .85 + Math.random() * .3;
     sg.gain.setValueAtTime(v * .65, t); sg.gain.exponentialRampToValueAtTime(.001, t + .42);
-    sb.connect(sg); sg.connect(master); sb.start(t);
+    sb.connect(sg); sg.connect(buses.effects); sb.start(t);
   }
   const s = AC.createBufferSource(); s.buffer = noiseBuf;
   const l = AC.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 650;
   const g = AC.createGain(); g.gain.setValueAtTime(v * .4, t); g.gain.exponentialRampToValueAtTime(.0001, t + .26);
-  s.connect(l); l.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + .28);
+  s.connect(l); l.connect(g); g.connect(buses.effects); s.start(t, Math.random()); s.stop(t + .28);
 }
-function sfxShift(up) {
-  if (!AC || state === 'menu') return;
-  const t = AC.currentTime;
-  // Exhaust pop + turbo blow-off hiss on gear change
-  const o = AC.createOscillator(), og = AC.createGain();
-  o.type = 'triangle'; o.frequency.setValueAtTime(up ? 115 : 150, t); o.frequency.exponentialRampToValueAtTime(38, t + .09);
-  og.gain.setValueAtTime(.11, t); og.gain.exponentialRampToValueAtTime(.0001, t + .1);
-  o.connect(og); og.connect(master); o.start(t); o.stop(t + .11);
-  if (up && noiseBuf) {
-    const ns = AC.createBufferSource(), bp = AC.createBiquadFilter(), ng = AC.createGain();
-    ns.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.setValueAtTime(2900, t); bp.frequency.exponentialRampToValueAtTime(1400, t + .13); bp.Q.value = 3.5;
-    ng.gain.setValueAtTime(.045, t); ng.gain.exponentialRampToValueAtTime(.0001, t + .14);
-    ns.connect(bp); bp.connect(ng); ng.connect(master); ns.start(t, Math.random()); ns.stop(t + .15);
-  }
-}
-function beep(f, d) {
-  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(); o.type = 'square'; o.frequency.value = f;
-  const g = AC.createGain(); g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + d + .02);
-}
-function audioUpdate(rpm, thr, slip, gear, curb) {
-  if (!AC) return;
-  const t = AC.currentTime, inMenu = state === 'menu';
-  const r = clamp(rpm || 0, 0, 1.05), th = clamp(thr || 0, 0, 1);
-  if (gear && gear !== lastGearAudio) {
-    if (lastGearAudio > 0) sfxShift(gear > lastGearAudio);
-    lastGearAudio = gear;
-  }
-  // Multi-layer real engine samples crossfaded across RPM & throttle load
-  if (smp.eng) {
-    smp.eng.s.playbackRate.setTargetAtTime(.7 + r * 1.45, t, .04);
-    const idleW = clamp(1.15 - r * .75, .2, 1);
-    smp.eng.g.gain.setTargetAtTime(inMenu ? .04 : (.14 + .08 * (1 - th)) * idleW, t, .06);
-  }
-  if (smp.acc) {
-    smp.acc.s.playbackRate.setTargetAtTime(.65 + r * 1.35 + th * .15, t, .04);
-    const loadW = clamp(.2 + r * .65 + th * .45, 0, 1.15);
-    smp.acc.g.gain.setTargetAtTime(inMenu ? .01 : .20 * loadW, t, .05);
-  }
-  if (smp.mot) {
-    smp.mot.s.playbackRate.setTargetAtTime(.75 + r * 1.25, t, .05);
-    smp.mot.g.gain.setTargetAtTime(inMenu ? .008 : .08 + .07 * r, t, .06);
-  }
-  // Sub-bass & harmonic body resonance
-  const f = 38 + r * 128;
-  eng.o1.frequency.setTargetAtTime(f, t, .04);
-  eng.o2.frequency.setTargetAtTime(f * .5, t, .04);
-  eng.o3.frequency.setTargetAtTime(f * 1.5, t, .04);
-  eng.lp.frequency.setTargetAtTime(240 + r * 1350 + th * 650, t, .06);
-  eng.g.gain.setTargetAtTime(inMenu ? .008 : .028 + .038 * th + .018 * r, t, .06);
-  nit.g.gain.setTargetAtTime(player.nitroOn ? .18 : 0, t, .09);
-  // Real tire screech sample + high-freq resonant layer
-  const skAmt = slip > 3.2 ? clamp((slip - 3.2) * .045, 0, .26) : 0;
-  if (smp.skid) {
-    smp.skid.s.playbackRate.setTargetAtTime(.88 + clamp((slip - 3) * .025, 0, .35), t, .05);
-    smp.skid.g.gain.setTargetAtTime(inMenu ? 0 : skAmt, t, .05);
-  }
-  squeal.g.gain.setTargetAtTime(inMenu ? 0 : skAmt * .22, t, .06);
-  // Curb / off-road rumble vibration
-  const cbAmt = (!inMenu && curb > 0) ? clamp(curb * .16, 0, .2) : 0;
-  rumble.f.frequency.setTargetAtTime(75 + (player.speed || 0) * 1.4, t, .05);
-  rumble.g.gain.setTargetAtTime(cbAmt, t, .04);
+// Short filtered transients leave the sustained pitch to the engine loops.
+function airBurst(t, start, end, duration, level) {
+  const src = AC.createBufferSource(), bp = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf; bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(start, t); bp.frequency.exponentialRampToValueAtTime(end, t + duration);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + .006);
+  g.gain.exponentialRampToValueAtTime(.0001, t + duration);
+  src.connect(bp); bp.connect(g); g.connect(buses.engine); src.start(t, Math.random()); src.stop(t + duration);
 }
 
+function sfxShift(up, profile, throttle, t) {
+  // Cut torque briefly, then bring it back. Downshifts get a throttle blip.
+  const gain = engineBus.gain;
+  gain.cancelScheduledValues(t);
+  gain.setTargetAtTime(up ? .28 : 1.25, t, .012);
+  gain.setTargetAtTime(1, t + (up ? .085 : .055), .036);
+  airBurst(t, 410, 95, .115, .58);
+  if (up && throttle) {
+    airBurst(t + .045, 260, 85, .16, .65);
+    if (profile.turbo) airBurst(t, 3600, 1050, .26, profile.turbo);
+  }
+}
+
+function beep(f, d) {
+  if (!AC) return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.19, t + .008);
+  g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(g); g.connect(buses.effects); o.start(t); o.stop(t + d + .02);
+}
+
+function updateRivalAudio(t, racing) {
+  const sx = Math.sin(camYaw), sz = Math.cos(camYaw);
+  for (let i = 0; i < rivalVoices.length; i++) {
+    const a = ais[i], voice = rivalVoices[i];
+    if (!a || !racing) { voice.level.setTargetAtTime(0, t, .07); continue; }
+    const dx = a.x - player.x, dz = a.z - player.z, distance = Math.hypot(dx, dz, a.car.group.position.y - player.y);
+    if (distance > 65) {
+      voice.level.setTargetAtTime(0, t, .07);
+      continue;
+    }
+    // In the chase camera +Z points ahead, so screen right is -X at yaw zero.
+    const pan = (dz * sx - dx * sz) / Math.max(4, distance);
+    const closing = ((player.vx - a.v * Math.sin(a.h)) * dx +
+      (player.vz - a.v * Math.cos(a.h)) * dz) / Math.max(distance, 1);
+    const doppler = clamp(343 / (343 - closing), .82, 1.23);
+    const near = 1 / (1 + (distance / 10) ** 2);
+    const profile = engineProfiles[a.car.modelIdx];
+    let gear = 0;
+    while (gear < GB.length && a.v > GB[gear]) gear++;
+    const rpm = clamp(a.v / (GB[gear] || CRUISE_MAX), .24, 1);
+    modulate(voice, near * (.05 + .18 * rpm), profile.peak * rpm * doppler / 253,
+      600 + 2700 * near, t, .04);
+    if (voice.pan) voice.pan.setTargetAtTime(pan * .9, t, .028);
+  }
+}
+
+function audioUpdate(rpm, thr, slip, gear, curb) {
+  if (!AC) return;
+  const t = AC.currentTime, racing = state === 'race', grid = state === 'countdown';
+  const model = engineProfiles[player.car.modelIdx];
+  const throttle = racing ? thr : 0;
+  if (racing && gear !== lastGearAudio) sfxShift(gear > lastGearAudio, model, throttle, t);
+  lastGearAudio = gear;
+
+  const r = grid ? .15 : Math.max(rpm, .32 * throttle);
+  const hz = Math.max(53, model.peak * r);
+  const volume = racing ? .44 + .33 * throttle : grid ? .39 : 0;
+  const cutoff = 540 + model.cutoff * (.25 + .75 * throttle) * r;
+  const pickup = sstep(63, 113, hz), power = sstep(130, 240, hz);
+  const high = engines.intake ? model.intake * sstep(.42, .93, r) : 0;
+  const body = !engines.load ? 1 : !engines.exhaust ? 0 : model.body;
+  const loaded = volume * Math.sqrt(power);
+  modulate(engines.idle, volume * .88 * Math.sqrt(1 - pickup), hz / 53, 1200, t);
+  modulate(engines.low, volume * Math.sqrt(pickup * (1 - power)), hz / 110, cutoff, t);
+  modulate(engines.load, loaded * Math.sqrt((1 - body) * (1 - high)), hz / 234, cutoff, t);
+  modulate(engines.exhaust, loaded * Math.sqrt(body * (1 - high)), hz / 253, cutoff, t);
+  modulate(engines.intake, loaded * Math.sqrt(high) * (.45 + .46 * throttle), hz / 372.5, cutoff, t);
+  updateRivalAudio(t, racing);
+
+  const speed = racing ? player.speed : 0, pace = clamp(speed / CRUISE_MAX, 0, 1.2);
+  const gravel = Math.abs(player.lat) > CURB_MAX && curb > 0;
+  const boost = racing && player.nitroOn;
+  modulate(road, (.08 + (gravel ? .17 : 0)) * pace, 1, gravel ? 1250 : 420 + 360 * pace, t);
+  modulate(wind, .19 * pace * pace, 1, 360 + 710 * pace, t, .14);
+  modulate(nit, boost ? .22 : 0, 1, 1100 + 900 * pace, t, .085);
+  modulate(rumble, curb * .75 * sstep(0, 16, speed), 1, 85 + speed * 2, t, .025);
+  const scrub = gravel ? 0 : sstep(2.7, 10, slip) * sstep(3, 14, speed);
+  modulate(skid, .31 * scrub, .84 + .28 * scrub, 1700 + scrub * 700, t);
+  modulate(squeal, .09 * scrub, 1, 1550 + scrub * 700, t);
+}
